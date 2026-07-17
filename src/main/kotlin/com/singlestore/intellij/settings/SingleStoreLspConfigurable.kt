@@ -1,5 +1,8 @@
 package com.singlestore.intellij.settings
 
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.fileTypes.FileTypeEvent
+import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.util.IconLoader
@@ -25,6 +28,7 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
     private val dbPassword = JPasswordField()
     private val dbName = JTextField()
     private val dbSsl = JCheckBox("Use SSL")
+    private val enableForAllSqlFiles = JCheckBox("Enable for all .sql files (overrides other SQL suggestions)")
 
     private val panel = JPanel(GridBagLayout()).apply {
         var row = 0
@@ -52,7 +56,19 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
             dbSsl,
             GridBagConstraints().apply {
                 gridx = 1
-                gridy = row
+                gridy = row++
+                weightx = 1.0
+                anchor = GridBagConstraints.WEST
+                fill = GridBagConstraints.NONE
+                insets = Insets(0, 0, 8, 0)
+            },
+        )
+
+        add(
+            enableForAllSqlFiles,
+            GridBagConstraints().apply {
+                gridx = 1
+                gridy = row++
                 weightx = 1.0
                 anchor = GridBagConstraints.WEST
                 fill = GridBagConstraints.NONE
@@ -64,7 +80,7 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
             JLabel("TCP uses host:port. WebSocket uses ws://... or wss://..."),
             GridBagConstraints().apply {
                 gridx = 0
-                gridy = row + 1
+                gridy = row
                 gridwidth = 2
                 weightx = 1.0
                 fill = GridBagConstraints.HORIZONTAL
@@ -109,7 +125,8 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
             state.dbUsername != dbUsername.text ||
             state.dbPassword != String(dbPassword.password) ||
             state.dbName != dbName.text ||
-            state.dbSsl != dbSsl.isSelected
+            state.dbSsl != dbSsl.isSelected ||
+            state.enableForAllSqlFiles != enableForAllSqlFiles.isSelected
     }
 
     override fun apply() {
@@ -123,6 +140,7 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
         val oldDbPassword = state.dbPassword
         val oldDbName = state.dbName
         val oldDbSsl = state.dbSsl
+        val oldEnableForAllSqlFiles = state.enableForAllSqlFiles
 
         state.serverAddress = serverAddress.text.trim()
         state.dbHost = dbHost.text.trim()
@@ -131,6 +149,7 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
         state.dbPassword = String(dbPassword.password)
         state.dbName = dbName.text.trim()
         state.dbSsl = dbSsl.isSelected
+        state.enableForAllSqlFiles = enableForAllSqlFiles.isSelected
 
         val serverAddressChanged = oldServerAddress != state.serverAddress
         val dbSettingsChanged = oldDbHost != state.dbHost ||
@@ -139,13 +158,28 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
             oldDbPassword != state.dbPassword ||
             oldDbName != state.dbName ||
             oldDbSsl != state.dbSsl
+        val allSqlFlagChanged = oldEnableForAllSqlFiles != state.enableForAllSqlFiles
 
-        if (!serverAddressChanged && !dbSettingsChanged) return
+        if (allSqlFlagChanged) {
+            // Invalidate the file-type cache globally so FileTypeOverrider is re-consulted
+            // for already-opened *.sql files. Editor icons and language associations refresh
+            // immediately, without any close/reopen dance.
+            val fileTypeManager = FileTypeManager.getInstance()
+            ApplicationManager.getApplication().messageBus
+                .syncPublisher(FileTypeManager.TOPIC)
+                .fileTypesChanged(FileTypeEvent(fileTypeManager, null, null))
+        }
+
+        val needsServerRestart = serverAddressChanged || allSqlFlagChanged
+
+        if (!needsServerRestart && !dbSettingsChanged) return
 
         for (project in ProjectManager.getInstance().openProjects) {
             val manager = LspServerManager.getInstance(project)
-            if (serverAddressChanged) {
-                // Re-create the proxy with the new address by restarting the server
+            if (needsServerRestart) {
+                // Stops any running server and re-evaluates isSupportedFile for all opened
+                // files; starts a fresh server if any files now qualify. This is what
+                // actually (re)attaches the LSP to plain *.sql files when the flag flips.
                 manager.stopAndRestartIfNeeded(SingleStoreLspServerSupportProvider::class.java)
             } else {
                 // Send workspace/didChangeConfiguration so the server updates its DB connection
@@ -167,5 +201,6 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
         dbPassword.text = state.dbPassword
         dbName.text = state.dbName
         dbSsl.isSelected = state.dbSsl
+        enableForAllSqlFiles.isSelected = state.enableForAllSqlFiles
     }
 }

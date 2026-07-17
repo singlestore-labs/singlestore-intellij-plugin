@@ -18,6 +18,7 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
         var dbPassword: String = "",
         var dbName: String = "",
         var dbSsl: Boolean = false,
+        var enableForAllSqlFiles: Boolean = false,
     )
 
     private var state = State()

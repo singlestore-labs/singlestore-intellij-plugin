@@ -27,7 +27,7 @@ class SingleStoreLspServerDescriptor(project: Project) : ProjectWideLspServerDes
             return LspCommunicationChannel.Socket(requireNotNull(proxy).localPort, startProcess = false)
         }
 
-    override fun isSupportedFile(file: VirtualFile): Boolean = file.name.endsWith(".s2db.sql", ignoreCase = true)
+    override fun isSupportedFile(file: VirtualFile): Boolean = SingleStoreLspServerSupportProvider.isSingleStoreSqlFile(file)
 
     override fun getLanguageId(file: VirtualFile): String = "sql"
 
