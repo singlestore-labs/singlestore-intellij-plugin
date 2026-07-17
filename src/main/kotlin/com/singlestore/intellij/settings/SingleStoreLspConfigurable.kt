@@ -1,8 +1,6 @@
 package com.singlestore.intellij.settings
 
-import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.fileTypes.FileTypeEvent
-import com.intellij.openapi.fileTypes.FileTypeManager
+import com.intellij.openapi.fileTypes.ex.FileTypeManagerEx
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.util.IconLoader
@@ -164,10 +162,10 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
             // Invalidate the file-type cache globally so FileTypeOverrider is re-consulted
             // for already-opened *.sql files. Editor icons and language associations refresh
             // immediately, without any close/reopen dance.
-            val fileTypeManager = FileTypeManager.getInstance()
-            ApplicationManager.getApplication().messageBus
-                .syncPublisher(FileTypeManager.TOPIC)
-                .fileTypesChanged(FileTypeEvent(fileTypeManager, null, null))
+            FileTypeManagerEx.getInstanceEx().makeFileTypesChange(
+                "SingleStore: enableForAllSqlFiles toggled",
+                {},
+            )
         }
 
         val needsServerRestart = serverAddressChanged || allSqlFlagChanged
