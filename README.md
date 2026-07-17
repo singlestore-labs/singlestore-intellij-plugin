@@ -4,7 +4,7 @@ IntelliJ IDEA plugin that integrates the [SingleStore language server](https://g
 
 ## Features
 
-- **LSP integration** — activates automatically for any file ending in `.s2db.sql`
+- **LSP integration** — activates automatically for any file ending in `.s2db.sql`; can optionally be extended to every `.sql` file (see [Enable for all .sql files](#enable-for-all-sql-files))
 - **Transport flexibility** — connects to the language server over TCP or WebSocket; the protocol is inferred from the server address (no separate dropdown needed)
 - **Schema-aware completions** — forwards database credentials to the language server on startup so it can introspect your SingleStore engine for table, column, and procedure completions
 - **Live configuration updates** — applying settings changes takes effect immediately without restarting the IDE (see [Configuration behaviour](#configuration-behaviour) below)
@@ -55,12 +55,25 @@ These are forwarded to the language server as `initializationOptions.database` s
 
 > If no database credentials are provided, or the connection fails, the language server still starts and provides syntax highlighting and grammar-based completions — only schema-aware features (table/column completions) will be unavailable.
 
+### Enable for all `.sql` files
+
+By default the SingleStore language server only handles files ending in `.s2db.sql`, so it doesn't interfere with any other SQL tooling installed in your IDE.
+
+Enable **Enable for all .sql files (overrides other SQL suggestions)** to route every `*.sql` file through the SingleStore language server instead:
+
+- Any file with the `.sql` extension is opened as a **SingleStore SQL** file (custom file type + icon).
+- The language server is attached to it, so completions, diagnostics, hover, etc. come from the SingleStore server.
+- Suggestions from other SQL plugins (IntelliJ's built-in SQL, DataGrip's SQL dialect providers, third-party SQL plugins) are suppressed for those files because they target the generic `SQL` file type / language, not our custom one.
+
+Toggling the checkbox takes effect immediately: file-type detection is refreshed for all opened `.sql` files and the language server is restarted to re-evaluate which files it should attach to. `.s2db.sql` files are unaffected — they are always handled by the SingleStore server regardless of this setting.
+
 ## Configuration behaviour
 
 Changes applied via **Settings → Tools → SingleStore Language Server** take effect immediately for all open projects without restarting the IDE:
 
 - **Server address changed** — the plugin closes the current connection, creates a new proxy to the new address, and restarts the LSP session. Open `.s2db.sql` files reconnect automatically.
 - **Database credentials changed** — the plugin sends a `workspace/didChangeConfiguration` notification to the running language server with the updated `database` block. The server drops its existing database connection, opens a fresh one, and restarts the schema cache updater — no LSP session interruption occurs.
+- **"Enable for all .sql files" toggled** — the plugin invalidates the file-type cache so open `.sql` editors immediately switch to (or away from) the SingleStore file type, and restarts the LSP server so it re-scans open files against the new attachment rules.
 
 ## Development
 
