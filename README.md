@@ -108,6 +108,10 @@ git tag v1.2.3
 git push origin v1.2.3
 ```
 
+## Disclaimer
+
+Attention: The code in this repository is intended for experimental use only and is not fully tested, documented, or supported by SingleStore. Visit the SingleStore Forums to ask questions about this repository.
+
 The workflow builds the plugin, signs it, publishes it to the [JetBrains Marketplace](https://plugins.jetbrains.com/), and creates a GitHub Release with the ZIP attached.
 
 Required repository secrets: `PUBLISH_TOKEN`, `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, `PRIVATE_KEY_PASSWORD`.
