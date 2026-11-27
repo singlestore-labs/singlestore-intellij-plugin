@@ -38,7 +38,7 @@ class SingleStoreWasmService : Disposable {
 
     internal fun request(request: JsonObject): JsonObject {
         val current = synchronized(lock) {
-            engine ?: WasmEngine(SingleStoreLspSettings.getInstance().state.copy()).also { engine = it }
+            engine ?: WasmEngine(SingleStoreLspSettings.getInstance().activeSettings()).also { engine = it }
         }
         return current.request(request)
     }

@@ -20,9 +20,9 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
 
     fun testCommunityWasmAndCompletion() {
         val settings = SingleStoreLspSettings.getInstance().state
-        val oldHost = settings.dbHost
+        val oldActive = settings.activeConnectionId
         val wasm = ApplicationManager.getApplication().getService(SingleStoreWasmService::class.java)
-        settings.dbHost = ""
+        settings.activeConnectionId = ""
         wasm.restart()
         try {
             val text = "SELECT "
@@ -61,7 +61,7 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
                 )
             }
         } finally {
-            settings.dbHost = oldHost
+            settings.activeConnectionId = oldActive
             wasm.restart()
         }
     }

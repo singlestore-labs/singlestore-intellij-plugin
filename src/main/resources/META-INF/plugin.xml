@@ -20,6 +20,8 @@
         <externalAnnotator language="SingleStore SQL"
                            implementationClass="com.singlestore.intellij.wasm.SingleStoreSemanticAnnotator"/>
         <notificationGroup id="SingleStore WASM" displayType="BALLOON"/>
+        <toolWindow id="SingleStore" anchor="left" icon="/icons/singlestore-toolwindow.svg"
+                    factoryClass="com.singlestore.intellij.settings.SingleStoreConnectionsToolWindow"/>
         <fileTypeOverrider
                 implementation="com.singlestore.intellij.lsp.SingleStoreSqlFileTypeOverrider"/>
     </extensions>

@@ -10,13 +10,13 @@ Provides SingleStore SQL completion and semantic highlighting for `.s2db.sql` fi
 
 ## Configuration
 
-Open **Settings → Tools → SingleStore Language Server**.
+Open the **SingleStore** tool window on the left to add, edit, delete, activate or deactivate named connections. Double-click a connection to toggle its active state. Connections and the active selection are shared across projects; only one connection is active at a time. Use **Test connection** in the form to check settings without saving. When editing, leave the password blank to keep it, or select **Remove saved password** to clear it.
 
-Set the database host, port, username, password and optional database name to enable schema-aware completions. The bundled SingleStore JDBC driver connects directly to the database; credentials are not sent to the WASM module. **Use SSL** enables TLS with certificate and hostname verification. Database settings, including the password, are stored in the IDE's `singlestore-lsp.xml` settings file.
+Enter the host, port, username, optional password and database to enable schema-aware completions. The bundled SingleStore JDBC driver connects directly to the database; credentials are not sent to the WASM module. **Use SSL** enables TLS with certificate and hostname verification. Connection profiles are stored in the IDE's `singlestore-lsp.xml` settings file; passwords use the IDE Password Safe. Existing single-connection settings are migrated to an active profile.
 
-Clear the database host to disable database connections. The default host is `127.0.0.1`. Without a database connection, grammar-based completion and highlighting remain available. Database version detection may delay initial startup while a configured database is unreachable. Schema is refreshed on startup and every five minutes; a failed refresh is reported in the IDE.
+With no active connection, grammar-based completion and highlighting remain available. Database version detection may delay initial startup while an active database is unreachable. Schema is refreshed on startup and every five minutes; a failed refresh is reported in the IDE. Activating a connection selects it for schema access; it does not guarantee that the server is reachable.
 
-Enable **Enable for all .sql files** to associate ordinary `.sql` files with the SingleStore file type instead of other SQL tooling. Settings changes apply without restarting the IDE; changing database settings restarts the local WASM host.
+In **Settings → Tools → SingleStore Language Server**, enable **Enable for all .sql files** to associate ordinary `.sql` files with the SingleStore file type instead of other SQL tooling. Switching, editing or deactivating the active connection restarts the local WASM host without restarting the IDE.
 
 The supplied WASM build does not provide usable diagnostics or hover information. This plugin does not offer those features.
 
