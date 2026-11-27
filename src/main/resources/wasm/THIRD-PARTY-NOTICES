@@ -1,0 +1,11 @@
+# Third-party notices
+
+- SingleStore language server WASM: <https://github.com/singlestore/language-server>
+  - License: Apache-2.0 (see LICENSE).
+
+- Go WebAssembly runtime: <https://go.dev/>
+  - License: see GO-LICENSE.
+
+- SingleStore JDBC driver 1.2.12: <https://github.com/memsql/S2-JDBC-Connector>
+  - License: LGPL-2.1-or-later, <https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html>
+  - Source: <https://github.com/memsql/S2-JDBC-Connector/tree/singlestore-jdbc-client-1.2.12>

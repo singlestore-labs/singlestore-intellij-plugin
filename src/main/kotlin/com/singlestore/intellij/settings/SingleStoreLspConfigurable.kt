@@ -1,13 +1,13 @@
 package com.singlestore.intellij.settings
 
 import com.intellij.openapi.fileTypes.ex.FileTypeManagerEx
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.util.IconLoader
-import com.intellij.platform.lsp.api.LspServerManager
-import com.singlestore.intellij.lsp.SingleStoreInitializationOptions
-import com.singlestore.intellij.lsp.SingleStoreLspServerSupportProvider
-import org.eclipse.lsp4j.DidChangeConfigurationParams
+import com.singlestore.intellij.wasm.SingleStoreWasmService
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.awt.Insets
@@ -19,7 +19,6 @@ import javax.swing.JPasswordField
 import javax.swing.JTextField
 
 class SingleStoreLspConfigurable : SearchableConfigurable {
-    private val serverAddress = JTextField()
     private val dbHost = JTextField()
     private val dbPort = JTextField()
     private val dbUsername = JTextField()
@@ -43,7 +42,6 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
             },
         )
 
-        addRow(row++, "Server address", serverAddress)
         addRow(row++, "Database host", dbHost)
         addRow(row++, "Database port", dbPort)
         addRow(row++, "Database username", dbUsername)
@@ -74,17 +72,6 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
             },
         )
 
-        add(
-            JLabel("TCP uses host:port. WebSocket uses ws://... or wss://..."),
-            GridBagConstraints().apply {
-                gridx = 0
-                gridy = row
-                gridwidth = 2
-                weightx = 1.0
-                fill = GridBagConstraints.HORIZONTAL
-                insets = Insets(8, 0, 0, 0)
-            },
-        )
     }
 
     private fun JPanel.addRow(row: Int, label: String, component: JComponent) {
@@ -117,8 +104,7 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
 
     override fun isModified(): Boolean {
         val state = SingleStoreLspSettings.getInstance().state
-        return state.serverAddress != serverAddress.text ||
-            state.dbHost != dbHost.text ||
+        return state.dbHost != dbHost.text ||
             state.dbPort != dbPort.text.toIntOrNull() ||
             state.dbUsername != dbUsername.text ||
             state.dbPassword != String(dbPassword.password) ||
@@ -129,9 +115,8 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
 
     override fun apply() {
         val state = SingleStoreLspSettings.getInstance().state
-
-        // Snapshot before modifying to detect what changed
-        val oldServerAddress = state.serverAddress
+        val port = dbPort.text.toIntOrNull()?.takeIf { it in 1..65535 }
+            ?: throw ConfigurationException("Database port must be between 1 and 65535.")
         val oldDbHost = state.dbHost
         val oldDbPort = state.dbPort
         val oldDbUsername = state.dbUsername
@@ -140,16 +125,14 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
         val oldDbSsl = state.dbSsl
         val oldEnableForAllSqlFiles = state.enableForAllSqlFiles
 
-        state.serverAddress = serverAddress.text.trim()
         state.dbHost = dbHost.text.trim()
-        state.dbPort = dbPort.text.toIntOrNull() ?: 3306
+        state.dbPort = port
         state.dbUsername = dbUsername.text.trim()
         state.dbPassword = String(dbPassword.password)
         state.dbName = dbName.text.trim()
         state.dbSsl = dbSsl.isSelected
         state.enableForAllSqlFiles = enableForAllSqlFiles.isSelected
 
-        val serverAddressChanged = oldServerAddress != state.serverAddress
         val dbSettingsChanged = oldDbHost != state.dbHost ||
             oldDbPort != state.dbPort ||
             oldDbUsername != state.dbUsername ||
@@ -159,40 +142,21 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
         val allSqlFlagChanged = oldEnableForAllSqlFiles != state.enableForAllSqlFiles
 
         if (allSqlFlagChanged) {
-            // Invalidate the file-type cache globally so FileTypeOverrider is re-consulted
-            // for already-opened *.sql files. Editor icons and language associations refresh
-            // immediately, without any close/reopen dance.
             FileTypeManagerEx.getInstanceEx().makeFileTypesChange(
                 "SingleStore: enableForAllSqlFiles toggled",
                 {},
             )
         }
 
-        val needsServerRestart = serverAddressChanged || allSqlFlagChanged
-
-        if (!needsServerRestart && !dbSettingsChanged) return
-
+        if (dbSettingsChanged) ApplicationManager.getApplication().getService(SingleStoreWasmService::class.java).restart()
+        if (!dbSettingsChanged && !allSqlFlagChanged) return
         for (project in ProjectManager.getInstance().openProjects) {
-            val manager = LspServerManager.getInstance(project)
-            if (needsServerRestart) {
-                // Stops any running server and re-evaluates isSupportedFile for all opened
-                // files; starts a fresh server if any files now qualify. This is what
-                // actually (re)attaches the LSP to plain *.sql files when the flag flips.
-                manager.stopAndRestartIfNeeded(SingleStoreLspServerSupportProvider::class.java)
-            } else {
-                // Send workspace/didChangeConfiguration so the server updates its DB connection
-                // without restarting (no LSP session interruption)
-                val params = DidChangeConfigurationParams(SingleStoreInitializationOptions.build(state))
-                manager.getServersForProvider(SingleStoreLspServerSupportProvider::class.java).forEach { server ->
-                    server.sendNotification { it.workspaceService.didChangeConfiguration(params) }
-                }
-            }
+            DaemonCodeAnalyzer.getInstance(project).restart()
         }
     }
 
     override fun reset() {
         val state = SingleStoreLspSettings.getInstance().state
-        serverAddress.text = state.serverAddress
         dbHost.text = state.dbHost
         dbPort.text = state.dbPort.toString()
         dbUsername.text = state.dbUsername

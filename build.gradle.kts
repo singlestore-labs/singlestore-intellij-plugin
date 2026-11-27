@@ -14,11 +14,13 @@ repositories {
 }
 
 dependencies {
+    implementation("com.singlestore:singlestore-jdbc-client:1.2.12")
     testImplementation(kotlin("test"))
-    testRuntimeOnly("junit:junit:4.13.2")
+    testImplementation("junit:junit:4.13.2")
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.11.4")
 
     intellijPlatform {
-        intellijIdea("2024.3.6") {
+        intellijIdeaCommunity("2024.3.6") {
             useInstaller = false
         }
         testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
@@ -55,7 +57,15 @@ tasks {
 
     test {
         useJUnitPlatform()
-        jvmArgs("-Djava.awt.headless=true")
+        if (project.hasProperty("jcefTest")) {
+            javaLauncher = project.extensions.getByType<JavaToolchainService>().launcherFor {
+                languageVersion = JavaLanguageVersion.of(21)
+                vendor = JvmVendorSpec.JETBRAINS
+            }
+            jvmArgs("-Djava.awt.headless=false", "--add-modules=jcef")
+        } else {
+            jvmArgs("-Djava.awt.headless=true")
+        }
     }
 }
 

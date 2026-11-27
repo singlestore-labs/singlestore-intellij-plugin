@@ -1,5 +1,6 @@
 <idea-plugin>
     <depends>com.intellij.modules.platform</depends>
+    <depends optional="true" config-file="jcef-optional.xml">com.intellij.modules.jcef</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType name="SingleStore SQL"
@@ -12,9 +13,18 @@
                 displayName="SingleStore Language Server"
                 parentId="tools"
                 instance="com.singlestore.intellij.settings.SingleStoreLspConfigurable"/>
-        <platform.lsp.serverSupportProvider
-                implementation="com.singlestore.intellij.lsp.SingleStoreLspServerSupportProvider"/>
+        <lang.parserDefinition language="SingleStore SQL"
+                               implementationClass="com.singlestore.intellij.wasm.SingleStoreParserDefinition"/>
+        <completion.contributor language="SingleStore SQL"
+                                implementationClass="com.singlestore.intellij.wasm.SingleStoreCompletionContributor"/>
+        <externalAnnotator language="SingleStore SQL"
+                           implementationClass="com.singlestore.intellij.wasm.SingleStoreSemanticAnnotator"/>
+        <notificationGroup id="SingleStore WASM" displayType="BALLOON"/>
         <fileTypeOverrider
                 implementation="com.singlestore.intellij.lsp.SingleStoreSqlFileTypeOverrider"/>
     </extensions>
+    <projectListeners>
+        <listener class="com.singlestore.intellij.wasm.SingleStoreFileListener"
+                  topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+    </projectListeners>
 </idea-plugin>

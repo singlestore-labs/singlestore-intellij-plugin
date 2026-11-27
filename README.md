@@ -1,113 +1,35 @@
 # SingleStore IntelliJ Plugin
 
-IntelliJ IDEA plugin that integrates the [SingleStore language server](https://github.com/singlestore-labs/language-server) to provide SQL intelligence for `.s2db.sql` files.
-
-## Features
-
-- **LSP integration** — activates automatically for any file ending in `.s2db.sql`; can optionally be extended to every `.sql` file (see [Enable for all .sql files](#enable-for-all-sql-files))
-- **Transport flexibility** — connects to the language server over TCP or WebSocket; the protocol is inferred from the server address (no separate dropdown needed)
-- **Schema-aware completions** — forwards database credentials to the language server on startup so it can introspect your SingleStore engine for table, column, and procedure completions
-- **Live configuration updates** — applying settings changes takes effect immediately without restarting the IDE (see [Configuration behaviour](#configuration-behaviour) below)
-- **Custom file icon** — `.s2db.sql` files get a SingleStore icon in the Project tree and editor tabs (light and dark theme variants included)
+Provides SingleStore SQL completion and semantic highlighting for `.s2db.sql` files using the bundled [SingleStore language server](https://github.com/singlestore/language-server) WebAssembly build. The plugin uses native JetBrains editor APIs and runs the WASM module locally in JCEF; no language-server process, TCP endpoint, WebSocket, or JetBrains LSP subscription is required.
 
 ## Requirements
 
-- A JetBrains IDE **version 2024.3 or later** that includes the IntelliJ LSP client. The LSP client ships with all paid JetBrains IDEs; it is **not** available in IntelliJ IDEA Community edition.
-
-  Confirmed compatible IDEs:
-  - IntelliJ IDEA Ultimate
-  - WebStorm
-  - PyCharm Professional
-  - GoLand
-  - CLion
-  - Rider
-  - DataGrip
-  - RubyMine
-
-- A running [SingleStore language server](https://github.com/singlestore-labs/language-server) instance accessible from your machine
+- IntelliJ IDEA Community 2024.3.6 with a JCEF-capable JetBrains Runtime has been tested. Other IDE versions and products have not been validated.
+- A graphical environment and JCEF-enabled runtime are required. The plugin reports an error if JCEF is unavailable.
+- A SingleStore database is optional; it is used only for schema-aware suggestions.
 
 ## Configuration
 
 Open **Settings → Tools → SingleStore Language Server**.
 
-### Server address
+Set the database host, port, username, password and optional database name to enable schema-aware completions. The bundled SingleStore JDBC driver connects directly to the database; credentials are not sent to the WASM module. **Use SSL** enables TLS with certificate and hostname verification. Database settings, including the password, are stored in the IDE's `singlestore-lsp.xml` settings file.
 
-The protocol is inferred automatically from the address format:
+Clear the database host to disable database connections. The default host is `127.0.0.1`. Without a database connection, grammar-based completion and highlighting remain available. Database version detection may delay initial startup while a configured database is unreachable. Schema is refreshed on startup and every five minutes; a failed refresh is reported in the IDE.
 
-| Format | Protocol |
-|---|---|
-| `host:port` (e.g. `127.0.0.1:8080`) | TCP |
-| `ws://host:port` | WebSocket |
-| `wss://host:port` | WebSocket over TLS |
+Enable **Enable for all .sql files** to associate ordinary `.sql` files with the SingleStore file type instead of other SQL tooling. Settings changes apply without restarting the IDE; changing database settings restarts the local WASM host.
 
-### Database credentials
-
-These are forwarded to the language server as `initializationOptions.database` so it can connect to your SingleStore engine and provide schema-aware completions:
-
-| Field | Description |
-|---|---|
-| **Database host** | Hostname or IP of the SingleStore engine |
-| **Database port** | MySQL-protocol port (default `3306`) |
-| **Database username** | User with at least read access to the target schemas |
-| **Database password** | Password for the database user |
-| **Database name** | Default database (optional) |
-| **Use SSL** | Enable TLS for the database connection |
-
-> If no database credentials are provided, or the connection fails, the language server still starts and provides syntax highlighting and grammar-based completions — only schema-aware features (table/column completions) will be unavailable.
-
-### Enable for all `.sql` files
-
-By default the SingleStore language server only handles files ending in `.s2db.sql`, so it doesn't interfere with any other SQL tooling installed in your IDE.
-
-Enable **Enable for all .sql files (overrides other SQL suggestions)** to route every `*.sql` file through the SingleStore language server instead:
-
-- Any file with the `.sql` extension is opened as a **SingleStore SQL** file (custom file type + icon).
-- The language server is attached to it, so completions, diagnostics, hover, etc. come from the SingleStore server.
-- Suggestions from other SQL plugins (IntelliJ's built-in SQL, DataGrip's SQL dialect providers, third-party SQL plugins) are suppressed for those files because they target the generic `SQL` file type / language, not our custom one.
-
-Toggling the checkbox takes effect immediately: file-type detection is refreshed for all opened `.sql` files and the language server is restarted to re-evaluate which files it should attach to. `.s2db.sql` files are unaffected — they are always handled by the SingleStore server regardless of this setting.
-
-## Configuration behaviour
-
-Changes applied via **Settings → Tools → SingleStore Language Server** take effect immediately for all open projects without restarting the IDE:
-
-- **Server address changed** — the plugin closes the current connection, creates a new proxy to the new address, and restarts the LSP session. Open `.s2db.sql` files reconnect automatically.
-- **Database credentials changed** — the plugin sends a `workspace/didChangeConfiguration` notification to the running language server with the updated `database` block. The server drops its existing database connection, opens a fresh one, and restarts the schema cache updater — no LSP session interruption occurs.
-- **"Enable for all .sql files" toggled** — the plugin invalidates the file-type cache so open `.sql` editors immediately switch to (or away from) the SingleStore file type, and restarts the LSP server so it re-scans open files against the new attachment rules.
+The supplied WASM build does not provide usable diagnostics or hover information. This plugin does not offer those features.
 
 ## Development
 
-### Prerequisites
+A JDK 17 or newer is required for Gradle. Run `./gradlew test` for headless tests and `./gradlew buildPlugin` to build the distributable ZIP.
 
-- A JDK with `javac` (full JDK, not just a JRE). The build uses [Temurin](https://adoptium.net/) 17+ by default.
+The JCEF integration tests require a graphical display and a JetBrains Runtime 21 with JCEF. Supply that runtime as a Gradle Java toolchain and run `./gradlew test -PjcefTest`. Headless test runs skip those tests.
 
-### Run in a sandbox IDE
+## Third-party components
 
-```bash
-./gradlew runIde -Dorg.gradle.java.home=/path/to/jdk
-```
-
-### Run tests
-
-```bash
-./gradlew test -Dorg.gradle.java.home=/path/to/jdk
-```
-
-### Build distributable ZIP
-
-```bash
-./gradlew buildPlugin -Dorg.gradle.java.home=/path/to/jdk
-```
+The bundled WASM server is distributed under Apache-2.0, and its Go runtime under the Go license; both license texts are in `src/main/resources/wasm`. The bundled [SingleStore JDBC driver](https://github.com/memsql/S2-JDBC-Connector) is LGPL-2.1-or-later; its source and license are available from that project.
 
 ## Release
 
-Push a version tag to trigger the [release workflow](.github/workflows/release.yml):
-
-```bash
-git tag v1.2.3
-git push origin v1.2.3
-```
-
-The workflow builds the plugin, signs it, publishes it to the [JetBrains Marketplace](https://plugins.jetbrains.com/), and creates a GitHub Release with the ZIP attached.
-
-Required repository secrets: `PUBLISH_TOKEN`, `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, `PRIVATE_KEY_PASSWORD`.
+Push a version tag to trigger the [release workflow](.github/workflows/release.yml). Required repository secrets: `PUBLISH_TOKEN`, `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, `PRIVATE_KEY_PASSWORD`.
