@@ -6,8 +6,7 @@
         <fileType name="SingleStore SQL"
                   language="SingleStore SQL"
                   implementationClass="com.singlestore.intellij.lsp.SingleStoreSqlFileType"
-                  fieldName="INSTANCE"
-                  patterns="*.s2db.sql"/>
+                  fieldName="INSTANCE"/>
         <applicationConfigurable
                 id="com.singlestore.intellij.settings"
                 displayName="SingleStore Language Server"

@@ -14,6 +14,7 @@ import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
 import com.singlestore.intellij.lsp.SingleStoreSqlFileType
 import com.singlestore.intellij.settings.SingleStoreLspSettings
+import com.singlestore.intellij.settings.SingleStoreLspConfigurable
 import java.awt.GraphicsEnvironment
 import java.sql.SQLException
 import java.util.concurrent.CountDownLatch
@@ -21,6 +22,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import javax.swing.JComboBox
+import javax.swing.JPanel
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.handler.CefLoadHandlerAdapter
@@ -165,6 +168,25 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
                     "Expected WASM string highlighting: $highlights",
                     highlights.any { it.forcedTextAttributesKey == DefaultLanguageHighlighterColors.STRING },
                 )
+                val configurable = SingleStoreLspConfigurable()
+                val content = (configurable.createComponent() as JPanel).components.filterIsInstance<JPanel>().single()
+                val pattern = content.components.filterIsInstance<JPanel>().first().components.filterIsInstance<JComboBox<*>>().single()
+                val oldPattern = settings.fileNamePattern
+                try {
+                    configurable.reset()
+                    pattern.editor.item = "*.ssquery"
+                    configurable.apply()
+                    val custom = myFixture.configureByText("custom.ssquery", "SEL<caret>")
+                    assertEquals(SingleStoreSqlFileType.INSTANCE, custom.fileType)
+                    val customItems = myFixture.completeBasic()
+                    assertTrue(
+                        "Expected SELECT completion for custom pattern",
+                        customItems?.any { it.lookupString == "SELECT" } == true || myFixture.editor.document.text == "SELECT",
+                    )
+                } finally {
+                    pattern.editor.item = oldPattern
+                    configurable.apply()
+                }
             }
         } finally {
             settings.activeConnectionId = oldActive

@@ -1,10 +1,11 @@
 package com.singlestore.intellij.settings
 
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileTypes.ex.FileTypeManagerEx
+import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.ProjectManager
-import javax.swing.JCheckBox
 import javax.swing.JComponent
 import javax.swing.JComboBox
 import javax.swing.JLabel
@@ -14,12 +15,18 @@ import java.awt.BorderLayout
 import java.awt.FlowLayout
 
 class SingleStoreLspConfigurable : SearchableConfigurable {
-    private val enableForAllSqlFiles = JCheckBox("Enable for all .sql files (overrides other SQL suggestions)")
+    private val fileNamePattern = JComboBox(arrayOf(DEFAULT_FILE_NAME_PATTERN, "*.sql")).apply {
+        isEditable = true
+        toolTipText = "Matching files use SingleStore SQL instead of other language support."
+    }
     private val refreshInterval = JComboBox(SchemaRefreshInterval.entries.toTypedArray())
     private val panel = JPanel(BorderLayout()).apply {
         add(JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            add(enableForAllSqlFiles)
+            add(JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)).apply {
+                add(JLabel("File name pattern: ").apply { labelFor = fileNamePattern })
+                add(fileNamePattern)
+            })
             add(JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)).apply {
                 add(JLabel("Schema refresh interval: ").apply { labelFor = refreshInterval })
                 add(refreshInterval)
@@ -32,16 +39,23 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
     override fun createComponent(): JComponent = panel
     override fun isModified(): Boolean {
         val state = SingleStoreLspSettings.getInstance().state
-        return state.enableForAllSqlFiles != enableForAllSqlFiles.isSelected ||
+        return state.fileNamePattern != patternInput() ||
             state.schemaRefreshIntervalMinutes != selectedInterval().minutes
     }
 
     override fun apply() {
         val store = SingleStoreLspSettings.getInstance()
         val state = store.state
-        if (state.enableForAllSqlFiles != enableForAllSqlFiles.isSelected) {
-            state.enableForAllSqlFiles = enableForAllSqlFiles.isSelected
-            FileTypeManagerEx.getInstanceEx().makeFileTypesChange("SingleStore: enableForAllSqlFiles toggled", {})
+        val pattern = patternInput()
+        if (pattern.isEmpty() || pattern.any { it == '/' || it == '\\' || it.isISOControl() }) {
+            throw ConfigurationException("Enter a non-empty file name pattern without path separators or control characters.")
+        }
+        if (state.fileNamePattern != pattern) {
+            ApplicationManager.getApplication().runWriteAction {
+                FileTypeManagerEx.getInstanceEx().makeFileTypesChange("SingleStore: file name pattern changed") {
+                    store.setFileNamePattern(pattern)
+                }
+            }
             ProjectManager.getInstance().openProjects.forEach {
                 if (!it.isDisposed) DaemonCodeAnalyzer.getInstance(it).restart()
             }
@@ -51,10 +65,12 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
 
     override fun reset() {
         val state = SingleStoreLspSettings.getInstance().state
-        enableForAllSqlFiles.isSelected = state.enableForAllSqlFiles
+        fileNamePattern.selectedItem = state.fileNamePattern
         refreshInterval.selectedItem = SchemaRefreshInterval.fromMinutes(state.schemaRefreshIntervalMinutes)
     }
 
     private fun selectedInterval(): SchemaRefreshInterval =
         checkNotNull(refreshInterval.selectedItem as? SchemaRefreshInterval) { "Select a schema refresh interval" }
+
+    private fun patternInput(): String = (fileNamePattern.editor.item as? String).orEmpty().trim()
 }

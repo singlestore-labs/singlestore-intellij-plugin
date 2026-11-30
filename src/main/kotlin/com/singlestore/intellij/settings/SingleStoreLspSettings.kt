@@ -15,6 +15,8 @@ import com.intellij.util.messages.Topic
 import com.singlestore.intellij.wasm.SingleStoreWasmService
 import java.util.UUID
 
+internal const val DEFAULT_FILE_NAME_PATTERN = "*.s2db.sql"
+
 data class ConnectionProfile(
     var id: String = "",
     var name: String = "",
@@ -61,6 +63,7 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
         var dbName: String = "",
         var dbSsl: Boolean = false,
         var enableForAllSqlFiles: Boolean = false,
+        var fileNamePattern: String = DEFAULT_FILE_NAME_PATTERN,
         var schemaRefreshIntervalMinutes: Int = 5,
         var profilesMigrated: Boolean = false,
         var connections: MutableList<ConnectionProfile> = mutableListOf(),
@@ -74,6 +77,10 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
     @Synchronized
     override fun loadState(state: State) {
         XmlSerializerUtil.copyBean(state, this.state)
+        if (this.state.enableForAllSqlFiles) {
+            if (this.state.fileNamePattern == DEFAULT_FILE_NAME_PATTERN) this.state.fileNamePattern = "*.sql"
+            this.state.enableForAllSqlFiles = false
+        }
         if (!this.state.profilesMigrated) {
             if (state.dbHost.isNotBlank() && state.dbUsername.isNotBlank()) {
                 val profile = ConnectionProfile(
@@ -95,6 +102,14 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
 
     @Synchronized
     fun activeId(): String = state.activeConnectionId
+
+    @Synchronized
+    internal fun fileNamePattern(): String = state.fileNamePattern
+
+    @Synchronized
+    internal fun setFileNamePattern(pattern: String) {
+        state.fileNamePattern = pattern
+    }
 
     fun password(id: String): String =
         PasswordSafe.instance.getPassword(CredentialAttributes("SingleStore connection $id")) ?: ""

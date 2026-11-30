@@ -4,11 +4,13 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.xmlb.XmlSerializer
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.options.ConfigurationException
+import com.intellij.psi.PsiManager
 import com.intellij.ui.treeStructure.Tree
+import com.singlestore.intellij.lsp.SingleStoreSqlFileType
 import com.singlestore.intellij.wasm.SchemaObject
 import org.jdom.output.XMLOutputter
 import javax.swing.JButton
-import javax.swing.JCheckBox
 import javax.swing.JComboBox
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -20,7 +22,7 @@ class SingleStoreConnectionsTest : BasePlatformTestCase() {
     fun testSchemaRefreshIntervalPersistenceAndSettings() {
         val store = SingleStoreLspSettings.getInstance()
         val originalInterval = store.state.schemaRefreshIntervalMinutes
-        val originalSqlSetting = store.state.enableForAllSqlFiles
+        val originalPattern = store.state.fileNamePattern
         try {
             val legacy = XmlSerializer.deserialize(org.jdom.Element("State"), SingleStoreLspSettings.State::class.java)
             assertEquals(5, legacy.schemaRefreshIntervalMinutes)
@@ -36,8 +38,7 @@ class SingleStoreConnectionsTest : BasePlatformTestCase() {
 
             val configurable = SingleStoreLspConfigurable()
             val content = (configurable.createComponent() as JPanel).components.filterIsInstance<JPanel>().single()
-            val checkbox = content.components.filterIsInstance<JCheckBox>().single()
-            val row = content.components.filterIsInstance<JPanel>().single()
+            val row = content.components.filterIsInstance<JPanel>()[1]
             val selector = row.components.filterIsInstance<JComboBox<*>>().single()
             val label = row.components.filterIsInstance<JLabel>().single()
             assertSame(selector, label.labelFor)
@@ -49,16 +50,86 @@ class SingleStoreConnectionsTest : BasePlatformTestCase() {
             val selected = selector.selectedItem as SchemaRefreshInterval
             configurable.apply()
             assertEquals(selected.minutes, store.state.schemaRefreshIntervalMinutes)
-            assertEquals(originalSqlSetting, checkbox.isSelected)
-            assertEquals(originalSqlSetting, store.state.enableForAllSqlFiles)
+            assertEquals(originalPattern, store.state.fileNamePattern)
             assertFalse(configurable.isModified)
             selector.selectedItem = SchemaRefreshInterval.THIRTY_MINUTES
             configurable.reset()
             assertEquals(selected, selector.selectedItem)
             assertFalse(configurable.isModified)
         } finally {
-            store.state.enableForAllSqlFiles = originalSqlSetting
             store.setSchemaRefreshInterval(originalInterval)
+        }
+    }
+
+    fun testFileNamePatternMigrationAndRoundTrip() {
+        val legacy = SingleStoreLspSettings.State(profilesMigrated = true, enableForAllSqlFiles = true)
+        val store = SingleStoreLspSettings()
+        store.loadState(legacy)
+        assertEquals("*.sql", store.state.fileNamePattern)
+        assertFalse(store.state.enableForAllSqlFiles)
+
+        val custom = SingleStoreLspSettings.State(profilesMigrated = true, fileNamePattern = "query-?.ss")
+        val restored = XmlSerializer.deserialize(XmlSerializer.serialize(custom)!!, SingleStoreLspSettings.State::class.java)
+        store.loadState(restored)
+        assertEquals("query-?.ss", store.state.fileNamePattern)
+
+        val oldDefault = XmlSerializer.deserialize(org.jdom.Element("State"), SingleStoreLspSettings.State::class.java)
+        assertEquals(DEFAULT_FILE_NAME_PATTERN, oldDefault.fileNamePattern)
+    }
+
+    fun testFileNamePatternSettingsAndRecognition() {
+        val store = SingleStoreLspSettings.getInstance()
+        val originalPattern = store.state.fileNamePattern
+        val originalInterval = store.state.schemaRefreshIntervalMinutes
+        val configurable = SingleStoreLspConfigurable()
+        val content = (configurable.createComponent() as JPanel).components.filterIsInstance<JPanel>().single()
+        val row = content.components.filterIsInstance<JPanel>()[0]
+        val selector = row.components.filterIsInstance<JComboBox<*>>().single()
+        assertTrue(selector.isEditable)
+        assertSame(selector, row.components.filterIsInstance<JLabel>().single().labelFor)
+        assertEquals(listOf(DEFAULT_FILE_NAME_PATTERN, "*.sql"), (0 until selector.itemCount).map(selector::getItemAt))
+        fun applyPattern(pattern: String) {
+            selector.editor.item = pattern
+            configurable.apply()
+        }
+        try {
+            configurable.reset()
+            val defaultFile = myFixture.addFileToProject("default.s2db.sql", "SELECT 1").virtualFile
+            val sqlFile = myFixture.addFileToProject("ordinary.SQL", "SELECT 1").virtualFile
+            val customFile = myFixture.addFileToProject("query-A.ss", "SELECT 1").virtualFile
+            val otherFile = myFixture.addFileToProject("query-AB.ss", "SELECT 1").virtualFile
+
+            applyPattern(DEFAULT_FILE_NAME_PATTERN)
+            assertEquals(SingleStoreSqlFileType.INSTANCE, defaultFile.fileType)
+            assertNotSame(SingleStoreSqlFileType.INSTANCE, sqlFile.fileType)
+            applyPattern("*.sql")
+            assertEquals(SingleStoreSqlFileType.INSTANCE, defaultFile.fileType)
+            assertEquals(SingleStoreSqlFileType.INSTANCE, sqlFile.fileType)
+            applyPattern("query-?.ss")
+            assertEquals(SingleStoreSqlFileType.INSTANCE, customFile.fileType)
+            assertNotSame(SingleStoreSqlFileType.INSTANCE, defaultFile.fileType)
+            assertNotSame(SingleStoreSqlFileType.INSTANCE, sqlFile.fileType)
+            assertNotSame(SingleStoreSqlFileType.INSTANCE, otherFile.fileType)
+            myFixture.configureFromExistingVirtualFile(customFile)
+            assertEquals(SingleStoreSqlFileType.INSTANCE, myFixture.file.fileType)
+            assertFalse(configurable.isModified)
+            applyPattern("*.sql")
+            assertNotSame(SingleStoreSqlFileType.INSTANCE, PsiManager.getInstance(project).findFile(customFile)?.fileType)
+            applyPattern("query-?.ss")
+            assertEquals(SingleStoreSqlFileType.INSTANCE, PsiManager.getInstance(project).findFile(customFile)?.fileType)
+            selector.editor.item = "*.sql"
+            assertTrue(configurable.isModified)
+            configurable.reset()
+            assertEquals("query-?.ss", selector.editor.item)
+            selector.editor.item = "  "
+            assertThrows(ConfigurationException::class.java) { configurable.apply() }
+            selector.editor.item = "dir/*.sql"
+            assertThrows(ConfigurationException::class.java) { configurable.apply() }
+            assertEquals("query-?.ss", store.state.fileNamePattern)
+            assertEquals(originalInterval, store.state.schemaRefreshIntervalMinutes)
+        } finally {
+            selector.editor.item = originalPattern
+            configurable.apply()
         }
     }
 
