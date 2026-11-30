@@ -3,6 +3,10 @@
     const sqlPending = new Map();
     let sqlId = 0;
     let refreshing = false;
+    let refreshId = 0;
+    let activeRefreshId;
+    let refreshTimer;
+    let databaseEnabled = false;
 
     function checked(result) {
         if (result?.error || result?.success === false || result?.status === "error") {
@@ -37,7 +41,7 @@
             return new Promise((resolve, reject) => {
                 const id = ++sqlId;
                 sqlPending.set(id, { resolve, reject });
-                window.singleStoreHostSql(JSON.stringify({ id, request }));
+                window.singleStoreHostSql(JSON.stringify({ id, request, schemaRefreshId: activeRefreshId }));
             });
         }
     };
@@ -45,14 +49,38 @@
     async function refresh() {
         if (refreshing) return;
         refreshing = true;
+        const id = ++refreshId;
+        activeRefreshId = id;
         try {
             const result = checked(await refreshSchema());
             if (result.warning) window.singleStoreHostEvent(JSON.stringify({ warning: result.warning }));
-            window.singleStoreHostEvent(JSON.stringify({ schemaRefreshed: true }));
+            window.singleStoreHostEvent(JSON.stringify({ schemaRefreshed: id }));
         } catch (error) {
-            window.singleStoreHostEvent(JSON.stringify({ warning: `Schema refresh failed: ${error.message}` }));
+            window.singleStoreHostEvent(JSON.stringify({ schemaRefreshFailed: id, warning: `Schema refresh failed: ${error.message}` }));
+            throw error;
         } finally {
+            activeRefreshId = undefined;
             refreshing = false;
+        }
+    }
+
+    function validateRefreshInterval(minutes) {
+        if (![0, 1, 5, 10, 30].includes(minutes)) {
+            throw new Error(`Unsupported schema refresh interval: ${minutes} minutes`);
+        }
+    }
+
+    function setRefreshInterval(minutes) {
+        validateRefreshInterval(minutes);
+        if (refreshTimer !== undefined) {
+            clearInterval(refreshTimer);
+            refreshTimer = undefined;
+        }
+        if (databaseEnabled && minutes > 0) {
+            refreshTimer = setInterval(
+                () => { void refresh().catch(error => console.error("Schema refresh failed", error)); },
+                minutes * 60 * 1000,
+            );
         }
     }
 
@@ -61,11 +89,13 @@
             let result;
             switch (request.method) {
                 case "initialize":
+                    validateRefreshInterval(request.schemaRefreshIntervalMinutes);
                     result = checked(await initServer(request.databaseEnabled ? executor : undefined));
                     if (result.warning) window.singleStoreHostEvent(JSON.stringify({ warning: result.warning }));
-                    if (request.databaseEnabled) {
-                        void refresh();
-                        setInterval(refresh, 5 * 60 * 1000);
+                    databaseEnabled = request.databaseEnabled;
+                    setRefreshInterval(request.schemaRefreshIntervalMinutes);
+                    if (databaseEnabled) {
+                        void refresh().catch(error => console.error("Schema refresh failed", error));
                     }
                     result = { legend: getSemanticTokenLegend(), version: result.version };
                     break;
@@ -82,6 +112,14 @@
                 }
                 case "close":
                     if (documents.delete(request.uri)) checked(didClose(request.uri));
+                    result = {};
+                    break;
+                case "refreshSchema":
+                    await refresh();
+                    result = {};
+                    break;
+                case "setSchemaRefreshInterval":
+                    setRefreshInterval(request.minutes);
                     result = {};
                     break;
                 default:

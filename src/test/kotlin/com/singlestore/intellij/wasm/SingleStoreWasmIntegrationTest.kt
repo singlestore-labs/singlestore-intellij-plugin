@@ -6,17 +6,123 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
 import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.EdtTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.ui.jcef.JBCefBrowser
+import com.intellij.ui.jcef.JBCefBrowserBase
+import com.intellij.ui.jcef.JBCefJSQuery
 import com.singlestore.intellij.lsp.SingleStoreSqlFileType
 import com.singlestore.intellij.settings.SingleStoreLspSettings
 import java.awt.GraphicsEnvironment
+import java.sql.SQLException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import org.cef.browser.CefBrowser
+import org.cef.browser.CefFrame
+import org.cef.handler.CefLoadHandlerAdapter
 
 class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
     override fun shouldRunTest(): Boolean = !GraphicsEnvironment.isHeadless()
     override fun runInDispatchThread(): Boolean = false
+
+    fun testBridgeRefreshTimerConfiguration() {
+        val bridge = javaClass.getResourceAsStream("/wasm/bridge.js")!!.reader().use { it.readText() }
+        val result = AtomicReference<String>()
+        val done = CountDownLatch(1)
+        val browserRef = AtomicReference<JBCefBrowser>()
+        val queryRef = AtomicReference<JBCefJSQuery>()
+        try {
+            EdtTestUtil.runInEdtAndWait<RuntimeException> {
+                val browser = JBCefBrowser.createBuilder().setOffScreenRendering(true).build()
+                browserRef.set(browser)
+                val query = JBCefJSQuery.create(browser as JBCefBrowserBase)
+                queryRef.set(query)
+                query.addHandler {
+                    result.set(it)
+                    done.countDown()
+                    null
+                }
+                browser.jbCefClient.addLoadHandler(object : CefLoadHandlerAdapter() {
+                    override fun onLoadEnd(cefBrowser: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
+                        if (!frame.isMain) return
+                        val script = """
+                            (async () => {
+                              let outcome;
+                              try {
+                                const timers = new Map();
+                                let nextTimer = 0, refreshes = 0;
+                                const events = [];
+                                window.setInterval = (fn, delay) => {
+                                  const id = ++nextTimer;
+                                  timers.set(id, {fn, delay});
+                                  return id;
+                                };
+                                window.clearInterval = id => timers.delete(id);
+                                window.initServer = async () => ({version: "test"});
+                                window.getSemanticTokenLegend = () => ({});
+                                window.refreshSchema = async () => { refreshes++; return {}; };
+                                window.singleStoreHostEvent = message => events.push(JSON.parse(message));
+                                function check(condition, message) { if (!condition) throw new Error(message); }
+                                async function request(method, extra = {}) {
+                                  const id = events.length + 1;
+                                  await window.singleStoreRequest({method, id, ...extra});
+                                  const response = events.find(event => event.id === id);
+                                  check(response, "missing response for " + method);
+                                  return response;
+                                }
+                                await request("initialize", {databaseEnabled: true, schemaRefreshIntervalMinutes: 0});
+                                check(refreshes === 1 && timers.size === 0, "Never must still fetch initially");
+                                await request("refreshSchema");
+                                check(refreshes === 2, "manual refresh must work with Never");
+                                for (const minutes of [1, 5, 10, 30]) {
+                                  const before = refreshes;
+                                  await request("setSchemaRefreshInterval", {minutes});
+                                  check(refreshes === before, "changing interval triggered a fetch");
+                                  check(timers.size === 1, "expected exactly one timer");
+                                  const timer = [...timers.values()][0];
+                                  check(timer.delay === minutes * 60000, "wrong timer delay for " + minutes);
+                                  timer.fn();
+                                  await Promise.resolve();
+                                  check(refreshes === before + 1, "timer did not fetch");
+                                }
+                                const invalid = await request("setSchemaRefreshInterval", {minutes: 2});
+                                check(invalid.error && timers.size === 1 && [...timers.values()][0].delay === 1800000,
+                                  "invalid interval must fail without replacing the timer");
+                                await request("setSchemaRefreshInterval", {minutes: 0});
+                                check(timers.size === 0, "Never did not cancel the timer");
+                                const before = refreshes;
+                                await request("refreshSchema");
+                                check(refreshes === before + 1, "manual refresh stopped after disabling periodic refresh");
+                                await request("initialize", {databaseEnabled: false, schemaRefreshIntervalMinutes: 1});
+                                check(timers.size === 0 && refreshes === before + 1, "offline initialization scheduled a fetch");
+                                await request("setSchemaRefreshInterval", {minutes: 5});
+                                check(timers.size === 0, "offline interval update scheduled a timer");
+                                outcome = "ok";
+                              } catch (error) {
+                                outcome = String(error) + "\n" + error.stack;
+                              }
+                              ${query.inject("outcome")}
+                            })();
+                        """.trimIndent()
+                        cefBrowser.executeJavaScript(script, cefBrowser.url, 0)
+                    }
+                }, browser.cefBrowser)
+                browser.createImmediately()
+                browser.loadHTML("<!doctype html><meta charset='utf-8'><script>$bridge</script>")
+            }
+            assertTrue("Timed out waiting for bridge timer test", done.await(30, TimeUnit.SECONDS))
+            assertEquals("ok", result.get())
+        } finally {
+            EdtTestUtil.runInEdtAndWait<RuntimeException> {
+                queryRef.get()?.let(Disposer::dispose)
+                browserRef.get()?.let(Disposer::dispose)
+            }
+        }
+    }
 
     fun testCommunityWasmAndCompletion() {
         val settings = SingleStoreLspSettings.getInstance().state
@@ -72,9 +178,16 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
         }
         val refreshStarted = CountDownLatch(1)
         val releaseRefresh = CountDownLatch(1)
+        val catalogUpdated = CountDownLatch(2)
+        val catalog = AtomicReference<List<SchemaObject>>()
+        val catalogCount = AtomicInteger()
+        val failRefresh = AtomicBoolean()
         val sql = object : SqlExecutor {
             override fun execute(request: JsonObject): JsonObject {
                 val query = request.get("sql").asString
+                if (failRefresh.get() && query.contains("INFORMATION_SCHEMA.TABLES")) {
+                    throw SQLException("Test schema refresh failure")
+                }
                 if (query == "SELECT DATABASE()") {
                     refreshStarted.countDown()
                     check(releaseRefresh.await(20, TimeUnit.SECONDS)) { "Schema refresh was not released" }
@@ -83,8 +196,15 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
             }
             override fun close() = Unit
         }
-        val engine = WasmEngine(SingleStoreLspSettings.State(dbHost = "mock"), sql)
+        val engine = WasmEngine(SingleStoreLspSettings.State(dbHost = "mock", schemaRefreshIntervalMinutes = 0), sql) {
+            catalog.set(it)
+            catalogCount.incrementAndGet()
+            catalogUpdated.countDown()
+        }
         try {
+            engine.setSchemaRefreshInterval(1)
+            engine.setSchemaRefreshInterval(30)
+            engine.setSchemaRefreshInterval(0)
             val text = "SELECT * FROM "
             val request = JsonObject().apply {
                 addProperty("method", "complete")
@@ -103,6 +223,17 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
             engine.schemaReady.get(30, TimeUnit.SECONDS)
             val items = engine.request(request).getAsJsonArray("completions")
             assertTrue("Expected table from schema refresh", items.any { it.asJsonObject.get("label").asString == "users" })
+            val demo = catalog.get().single { it.name == "Databases" }.children.single { it.name == "demo" }
+            assertTrue(demo.children.single { it.name == "Tables" }.children.any { it.name == "users" })
+            engine.request(JsonObject().apply { addProperty("method", "refreshSchema") })
+            assertTrue("Expected manual refresh to publish the catalog", catalogUpdated.await(10, TimeUnit.SECONDS))
+            val lastCatalog = catalog.get()
+            failRefresh.set(true)
+            assertThrows(IllegalStateException::class.java) {
+                engine.request(JsonObject().apply { addProperty("method", "refreshSchema") })
+            }
+            assertSame(lastCatalog, catalog.get())
+            assertEquals(2, catalogCount.get())
         } finally {
             releaseRefresh.countDown()
             engine.dispose()

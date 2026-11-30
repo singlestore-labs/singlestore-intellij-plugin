@@ -36,6 +36,8 @@ import java.util.concurrent.atomic.AtomicLong
 class SingleStoreWasmService : Disposable {
     private val lock = Any()
     private var engine: WasmEngine? = null
+    private var schemaGeneration = 0L
+    private var schema: Pair<String, List<SchemaObject>>? = null
     private val disposed = AtomicBoolean()
     private val status = ConnectionStatusTracker(
         activeId = { SingleStoreLspSettings.getInstance().activeId() },
@@ -55,7 +57,18 @@ class SingleStoreWasmService : Disposable {
         val store = SingleStoreLspSettings.getInstance()
         val (id, settings) = synchronized(store) { store.activeId() to store.activeSettings() }
         val sql = SingleStoreSqlExecutor(settings, onConnectionChanged = status.begin(id))
-        return WasmEngine(settings, sql).also { engine = it }
+        val generation = ++schemaGeneration
+        return WasmEngine(settings, sql) { objects ->
+            val changed = synchronized(lock) {
+                if (disposed.get() || schemaGeneration != generation || id.isEmpty() || store.activeId() != id) {
+                    false
+                } else {
+                    schema = id to objects
+                    true
+                }
+            }
+            if (changed) publishConnectionChange()
+        }.also { engine = it }
     }
 
     fun startActiveConnection() {
@@ -75,12 +88,39 @@ class SingleStoreWasmService : Disposable {
 
     fun isConnected(id: String): Boolean = status.isConnected(id)
 
-    fun restart() {
+    fun updateSchemaRefreshInterval() {
         synchronized(lock) {
+            if (!disposed.get()) {
+                engine?.setSchemaRefreshInterval(SingleStoreLspSettings.getInstance().schemaRefreshIntervalMinutes())
+            }
+        }
+    }
+
+    internal fun schema(id: String): List<SchemaObject>? = synchronized(lock) {
+        schema?.takeIf { it.first == id && SingleStoreLspSettings.getInstance().activeId() == id }?.second
+    }
+
+    fun refreshSchema() {
+        ApplicationManager.getApplication().executeOnPooledThread {
+            try {
+                request(JsonObject().apply { addProperty("method", "refreshSchema") })
+            } catch (error: Exception) {
+                LOG.warn("Could not refresh SingleStore schema", error)
+            }
+        }
+    }
+
+    fun restart() {
+        val schemaChanged: Boolean
+        synchronized(lock) {
+            schemaGeneration++
+            schemaChanged = schema != null
+            schema = null
             status.reset()
             engine?.dispose()
             engine = null
         }
+        if (schemaChanged) publishConnectionChange()
     }
 
     private fun publishConnectionChange() {
@@ -145,6 +185,7 @@ internal class ConnectionStatusTracker(
 internal class WasmEngine(
     private val settings: SingleStoreLspSettings.State,
     private val sql: SqlExecutor = SingleStoreSqlExecutor(settings),
+    private val onSchemaUpdated: (List<SchemaObject>) -> Unit = {},
 ) : Disposable {
     private val ready = CompletableFuture<Unit>()
     internal val schemaReady = CompletableFuture<Unit>()
@@ -152,6 +193,9 @@ internal class WasmEngine(
     private val nextId = AtomicLong()
     private val disposed = AtomicBoolean()
     private val reported = AtomicBoolean()
+    private val schemaCapture = SchemaCapture()
+    private val intervalLock = Any()
+    private var refreshIntervalMinutes = settings.schemaRefreshIntervalMinutes
     private val sqlThread = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "SingleStore WASM SQL").apply { isDaemon = true }
     }
@@ -243,15 +287,21 @@ internal class WasmEngine(
                 val request = JsonObject().apply {
                     addProperty("method", "initialize")
                     addProperty("databaseEnabled", settings.dbHost.isNotBlank())
+                    addProperty("schemaRefreshIntervalMinutes", synchronized(intervalLock) { refreshIntervalMinutes })
                 }
                 dispatch(request).whenComplete { _, error ->
                     if (error == null) ready.complete(Unit) else fail(error)
                 }
             } else if (event.has("fatal")) {
                 fail(IllegalStateException(event.get("fatal").asString))
-            } else if (event.has("warning")) {
-                notifyUser(event.get("warning").asString)
             } else if (event.has("schemaRefreshed")) {
+                try {
+                    val objects = schemaCapture.commit(event.get("schemaRefreshed").asLong)
+                    onSchemaUpdated(objects)
+                } catch (error: Exception) {
+                    LOG.warn("Could not display SingleStore schema", error)
+                    notifyUser("Could not display SingleStore schema: ${error.message}")
+                }
                 schemaReady.complete(Unit)
                 ApplicationManager.getApplication().invokeLater {
                     if (!disposed.get()) {
@@ -260,6 +310,11 @@ internal class WasmEngine(
                         }
                     }
                 }
+            } else if (event.has("schemaRefreshFailed")) {
+                schemaCapture.discard(event.get("schemaRefreshFailed").asLong)
+                notifyUser(event.get("warning").asString)
+            } else if (event.has("warning")) {
+                notifyUser(event.get("warning").asString)
             } else {
                 val future = pending.remove(event.get("id").asLong) ?: return
                 if (event.has("error")) future.completeExceptionally(IllegalStateException(event.get("error").asString))
@@ -277,7 +332,9 @@ internal class WasmEngine(
             if (disposed.get()) return
             sqlThread.execute {
                 try {
-                    val result = sql.execute(payload.getAsJsonObject("request"))
+                    val request = payload.getAsJsonObject("request")
+                    val result = sql.execute(request)
+                    payload.get("schemaRefreshId")?.let { schemaCapture.capture(it.asLong, request, result) }
                     executeScript("window.singleStoreSqlResult($id, $result, null)")
                 } catch (error: Exception) {
                     LOG.warn("SingleStore schema query failed", error)
@@ -305,6 +362,31 @@ internal class WasmEngine(
         }
         executeScript("window.singleStoreRequest($request)")
         return result
+    }
+
+    fun setSchemaRefreshInterval(minutes: Int) {
+        synchronized(intervalLock) {
+            refreshIntervalMinutes = minutes
+            ready.thenRun {
+                synchronized(intervalLock) {
+                    if (!disposed.get()) {
+                        dispatch(JsonObject().apply {
+                            addProperty("method", "setSchemaRefreshInterval")
+                            addProperty("minutes", refreshIntervalMinutes)
+                        }).whenComplete { _, error ->
+                            if (error != null && !disposed.get()) {
+                                notifyUser("Could not update schema refresh interval: ${error.message}")
+                            }
+                        }
+                    }
+                }
+            }.exceptionally { error ->
+                if (!disposed.get() && !ready.isCompletedExceptionally) {
+                    notifyUser("Could not update schema refresh interval: ${error.message}")
+                }
+                null
+            }
+        }
     }
 
     private fun executeScript(script: String) {

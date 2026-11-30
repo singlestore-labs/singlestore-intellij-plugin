@@ -25,6 +25,21 @@ data class ConnectionProfile(
     var ssl: Boolean = false,
 )
 
+internal enum class SchemaRefreshInterval(val minutes: Int, private val label: String) {
+    NEVER(0, "Never (0)"),
+    ONE_MINUTE(1, "1 minute"),
+    FIVE_MINUTES(5, "5 minutes"),
+    TEN_MINUTES(10, "10 minutes"),
+    THIRTY_MINUTES(30, "30 minutes");
+
+    override fun toString(): String = label
+
+    companion object {
+        fun fromMinutes(minutes: Int): SchemaRefreshInterval =
+            requireNotNull(entries.find { it.minutes == minutes }) { "Unsupported schema refresh interval: $minutes minutes" }
+    }
+}
+
 fun interface ConnectionListener {
     fun connectionsChanged()
 
@@ -46,6 +61,7 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
         var dbName: String = "",
         var dbSsl: Boolean = false,
         var enableForAllSqlFiles: Boolean = false,
+        var schemaRefreshIntervalMinutes: Int = 5,
         var profilesMigrated: Boolean = false,
         var connections: MutableList<ConnectionProfile> = mutableListOf(),
         var activeConnectionId: String = "",
@@ -117,6 +133,19 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
         changed(true)
     }
 
+    fun setSchemaRefreshInterval(minutes: Int) {
+        SchemaRefreshInterval.fromMinutes(minutes)
+        synchronized(this) {
+            if (state.schemaRefreshIntervalMinutes == minutes) return
+            state.schemaRefreshIntervalMinutes = minutes
+        }
+        ApplicationManager.getApplication().getService(SingleStoreWasmService::class.java)
+            .updateSchemaRefreshInterval()
+    }
+
+    @Synchronized
+    internal fun schemaRefreshIntervalMinutes(): Int = state.schemaRefreshIntervalMinutes
+
     fun delete(id: String) {
         val active = synchronized(this) {
             require(state.connections.any { it.id == id }) { "The connection no longer exists." }
@@ -139,6 +168,7 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
             dbPassword = if (profile == null) "" else password(profile.id),
             dbName = profile?.database ?: "",
             dbSsl = profile?.ssl ?: false,
+            schemaRefreshIntervalMinutes = state.schemaRefreshIntervalMinutes,
         )
     }
 
