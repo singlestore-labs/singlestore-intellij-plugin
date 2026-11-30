@@ -17,7 +17,11 @@ internal interface SqlExecutor : AutoCloseable {
     fun execute(request: JsonObject): JsonObject
 }
 
-internal class SingleStoreSqlExecutor(private val settings: SingleStoreLspSettings.State) : SqlExecutor {
+internal class SingleStoreSqlExecutor(
+    private val settings: SingleStoreLspSettings.State,
+    private val onConnectionChanged: (Boolean) -> Unit = {},
+    private val connect: (String, Properties) -> Connection? = { url, properties -> Driver().connect(url, properties) },
+) : SqlExecutor {
     private val connections = mutableMapOf<String, Connection>()
 
     override fun execute(request: JsonObject): JsonObject {
@@ -30,6 +34,7 @@ internal class SingleStoreSqlExecutor(private val settings: SingleStoreLspSettin
             } catch (closeError: SQLException) {
                 error.addSuppressed(closeError)
             }
+            onConnectionChanged(connections.isNotEmpty())
             throw error
         }
     }
@@ -102,9 +107,12 @@ internal class SingleStoreSqlExecutor(private val settings: SingleStoreLspSettin
             setProperty("socketTimeout", "30000")
         }
         val encodedDatabase = URLEncoder.encode(database, Charsets.UTF_8).replace("+", "%20")
-        return requireNotNull(Driver().connect("jdbc:singlestore://$authority/$encodedDatabase", properties)) {
+        return requireNotNull(connect("jdbc:singlestore://$authority/$encodedDatabase", properties)) {
             "SingleStore JDBC driver rejected the connection URL"
-        }.also { connections[database] = it }
+        }.also {
+            connections[database] = it
+            onConnectionChanged(true)
+        }
     }
 
     override fun close() {
@@ -117,6 +125,7 @@ internal class SingleStoreSqlExecutor(private val settings: SingleStoreLspSettin
             }
         }
         connections.clear()
+        onConnectionChanged(false)
         failure?.let { throw it }
     }
 }

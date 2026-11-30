@@ -145,7 +145,9 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
     private fun changed(restart: Boolean) {
         val app = ApplicationManager.getApplication()
         if (restart) {
-            app.getService(SingleStoreWasmService::class.java).restart()
+            val service = app.getService(SingleStoreWasmService::class.java)
+            service.restart()
+            if (activeId().isNotEmpty()) service.startActiveConnection()
             ProjectManager.getInstance().openProjects.forEach {
                 if (!it.isDisposed) DaemonCodeAnalyzer.getInstance(it).restart()
             }

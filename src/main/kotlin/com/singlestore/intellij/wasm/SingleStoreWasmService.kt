@@ -17,6 +17,7 @@ import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
 import com.singlestore.intellij.settings.SingleStoreLspSettings
+import com.singlestore.intellij.settings.ConnectionListener
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.handler.CefLoadHandlerAdapter
@@ -35,26 +36,110 @@ import java.util.concurrent.atomic.AtomicLong
 class SingleStoreWasmService : Disposable {
     private val lock = Any()
     private var engine: WasmEngine? = null
+    private val disposed = AtomicBoolean()
+    private val status = ConnectionStatusTracker(
+        activeId = { SingleStoreLspSettings.getInstance().activeId() },
+        onChange = ::publishConnectionChange,
+    )
 
     internal fun request(request: JsonObject): JsonObject {
         val current = synchronized(lock) {
-            engine ?: WasmEngine(SingleStoreLspSettings.getInstance().activeSettings()).also { engine = it }
+            check(!disposed.get()) { "WASM service stopped" }
+            currentEngine()
         }
         return current.request(request)
     }
 
+    private fun currentEngine(): WasmEngine {
+        engine?.let { return it }
+        val store = SingleStoreLspSettings.getInstance()
+        val (id, settings) = synchronized(store) { store.activeId() to store.activeSettings() }
+        val sql = SingleStoreSqlExecutor(settings, onConnectionChanged = status.begin(id))
+        return WasmEngine(settings, sql).also { engine = it }
+    }
+
+    fun startActiveConnection() {
+        ApplicationManager.getApplication().executeOnPooledThread {
+            try {
+                synchronized(lock) {
+                    if (!disposed.get() && SingleStoreLspSettings.getInstance().activeId().isNotEmpty()) currentEngine()
+                }
+            } catch (error: Exception) {
+                LOG.warn("Could not start SingleStore connection", error)
+                NotificationGroupManager.getInstance().getNotificationGroup("SingleStore WASM")
+                    .createNotification("Could not start SingleStore connection: ${error.message}", NotificationType.WARNING)
+                    .notify(null)
+            }
+        }
+    }
+
+    fun isConnected(id: String): Boolean = status.isConnected(id)
+
     fun restart() {
         synchronized(lock) {
+            status.reset()
             engine?.dispose()
             engine = null
         }
+    }
+
+    private fun publishConnectionChange() {
+        ApplicationManager.getApplication().messageBus.syncPublisher(ConnectionListener.TOPIC).connectionsChanged()
     }
 
     fun closeDocument(uri: String) {
         synchronized(lock) { engine?.closeDocument(uri) }
     }
 
-    override fun dispose() = restart()
+    override fun dispose() {
+        disposed.set(true)
+        restart()
+    }
+
+    companion object {
+        private val LOG = Logger.getInstance(SingleStoreWasmService::class.java)
+    }
+}
+
+internal class ConnectionStatusTracker(
+    private val activeId: () -> String,
+    private val onChange: () -> Unit,
+) {
+    private val lock = Any()
+    private var generation = 0L
+    private var connectedId: String? = null
+
+    fun begin(id: String): (Boolean) -> Unit {
+        val currentGeneration = synchronized(lock) { ++generation }
+        return { connected ->
+            val changed = synchronized(lock) {
+                if (generation != currentGeneration || id.isEmpty() || activeId() != id) {
+                    false
+                } else {
+                    val next = if (connected) id else null
+                    if (connectedId == next) false else {
+                        connectedId = next
+                        true
+                    }
+                }
+            }
+            if (changed) onChange()
+        }
+    }
+
+    fun isConnected(id: String): Boolean = synchronized(lock) {
+        id.isNotEmpty() && connectedId == id && activeId() == id
+    }
+
+    fun reset() {
+        val changed = synchronized(lock) {
+            generation++
+            val wasConnected = connectedId != null
+            connectedId = null
+            wasConnected
+        }
+        if (changed) onChange()
+    }
 }
 
 internal class WasmEngine(

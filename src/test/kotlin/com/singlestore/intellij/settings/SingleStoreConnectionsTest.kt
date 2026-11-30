@@ -6,24 +6,45 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.ui.components.JBList
 import org.jdom.output.XMLOutputter
 import javax.swing.JButton
+import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 
 class SingleStoreConnectionsTest : BasePlatformTestCase() {
     fun testConnectionPanelTogglesSelection() {
         val store = SingleStoreLspSettings()
-        val panel = ConnectionsPanel(project, store)
+        var connected = false
+        val panel = ConnectionsPanel(project, store) { connected }
         try {
             store.save(ConnectionProfile(name = "First", host = "one", username = "user"), "")
-            val list = (panel.components.filterIsInstance<JScrollPane>().single().viewport.view as JBList<*>)
+            @Suppress("UNCHECKED_CAST")
+            val list = panel.components.filterIsInstance<JScrollPane>().single().viewport.view as JBList<ConnectionProfile>
             list.selectedIndex = 0
             val buttons = panel.components.filterIsInstance<JPanel>().single().components.filterIsInstance<JButton>()
-            val toggle = buttons.single { it.text == "Activate" }
+            assertEquals(setOf("Add", "Edit", "Delete", "Activate"), buttons.map { it.toolTipText }.toSet())
+            buttons.forEach {
+                assertTrue(it.text.isNullOrEmpty())
+                assertNotNull(it.icon)
+                assertEquals(it.toolTipText, it.accessibleContext.accessibleName)
+            }
+            val toggle = buttons.single { it.toolTipText == "Activate" }
             toggle.doClick()
             assertEquals(store.profiles().single().id, store.activeId())
-            assertEquals("Deactivate", toggle.text)
+            assertEquals("Deactivate", toggle.toolTipText)
+            assertEquals("Deactivate", toggle.accessibleContext.accessibleName)
+            fun rendered() = list.cellRenderer.getListCellRendererComponent(list, list.model.getElementAt(0), 0, false, false) as JLabel
+            val disconnected = rendered()
+            val disconnectedIcon = disconnected.icon
+            assertTrue(disconnected.text.contains("Active, Disconnected"))
+            assertTrue(disconnected.accessibleContext.accessibleName.contains("Disconnected"))
+            connected = true
+            val connectedLabel = rendered()
+            assertTrue(connectedLabel.text.contains("Active, Connected"))
+            assertTrue(connectedLabel.accessibleContext.accessibleName.contains("Connected"))
+            assertNotSame(disconnectedIcon, connectedLabel.icon)
             toggle.doClick()
             assertEquals("", store.activeId())
+            assertEquals("Activate", toggle.toolTipText)
         } finally {
             Disposer.dispose(panel)
             store.profiles().forEach { store.delete(it.id) }
