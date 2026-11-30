@@ -25,6 +25,7 @@
         <fileTypeOverrider
                 implementation="com.singlestore.intellij.lsp.SingleStoreSqlFileTypeOverrider"/>
         <fileEditorProvider implementation="com.singlestore.intellij.query.QueryResultsEditorProvider"/>
+        <actionPromoter implementation="com.singlestore.intellij.query.ExecuteQueryActionPromoter"/>
     </extensions>
     <projectListeners>
         <listener class="com.singlestore.intellij.wasm.SingleStoreFileListener"
@@ -34,6 +35,9 @@
         <action id="SingleStore.ExecuteQuery" class="com.singlestore.intellij.query.ExecuteQueryAction"
                 text="Execute SingleStore Selection or Current Query" icon="AllIcons.Actions.Execute">
             <add-to-group group-id="EditorPopupMenu" anchor="first"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl ENTER"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta ENTER"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta ENTER"/>
         </action>
     </actions>
 </idea-plugin>

@@ -26,7 +26,7 @@ Customize each language-server semantic token color in **Settings → Editor →
 
 ## Running SQL
 
-Activate a connection, then right-click a SingleStore SQL editor and choose **Execute SingleStore Selection or Current Query**. With a selection, statements in the selected text run sequentially; otherwise, the statement at the caret runs. The parser recognizes line-level `DELIMITER` commands, quoted text and SQL comments. Execution stops at the first error.
+Activate a connection, then press **Ctrl+Enter** (**Cmd+Enter** on macOS) in a SingleStore SQL editor, or right-click and choose **Execute SingleStore Selection or Current Query**. With a selection, statements in the selected text run sequentially; otherwise, the statement at the caret runs. The parser recognizes line-level `DELIMITER` commands, quoted text and SQL comments. Execution stops at the first error.
 
 Results and update counts appear in a separate editor tab. Result sets show at most 200 rows by default; change **Maximum result rows** in **Settings → Tools → SingleStore Language Server**. The tab indicates when more rows are available. This is a result-display limit, not a SQL `LIMIT` clause.
 
