@@ -22,6 +22,10 @@ Expand the active connection in the tool window to browse the schema returned by
 
 In **Settings → Tools → SingleStore Language Server**, choose a schema refresh interval of 1, 5 (default), 10 or 30 minutes, or **Never (0)** to disable periodic refreshes. The initial fetch and manual refresh remain available. Changes take effect without restarting the connection. Choose a **File name pattern** (default `*.s2db.sql`, or `*.sql`) or enter a custom filename pattern using `*` and `?` wildcards. Matching is case-insensitive, applies to the filename rather than the path, and uses SingleStore SQL instead of other language support for those files. Switching, editing or deactivating the active connection restarts the local WASM host without restarting the IDE.
 
+Customize each language-server semantic token color in **Settings → Editor → Color Scheme → SingleStore SQL**. By default, each token type inherits the active color scheme's corresponding editor style; overrides are saved in the selected color scheme.
+
+The bundled 0.2.2 server can report incorrect token positions after unquoted non-ASCII characters it does not recognize. Quoted Unicode strings and comments are supported.
+
 The supplied WASM build does not provide usable diagnostics or hover information. This plugin does not offer those features.
 
 ## Development

@@ -11,9 +11,7 @@ import com.intellij.lang.annotation.AnnotationHolder
 import com.intellij.lang.annotation.ExternalAnnotator
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
 import com.intellij.openapi.editor.Document
-import com.intellij.openapi.editor.colors.TextAttributesKey
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.util.TextRange
 import com.intellij.patterns.PlatformPatterns
@@ -163,19 +161,8 @@ class SingleStoreSemanticAnnotator : ExternalAnnotator<Snapshot, Highlighting>()
             val start = doc.getLineStartOffset(line) + character
             val end = start + length
             if (end > doc.getLineEndOffset(line)) continue
-            val attributes = attributes(types[typeIndex].asString) ?: continue
+            val attributes = SemanticTokenColor.forTokenType(types[typeIndex].asString)?.key ?: continue
             holder.newSilentAnnotation(HighlightSeverity.INFORMATION).range(TextRange(start, end)).textAttributes(attributes).create()
         }
     }
-}
-
-private fun attributes(type: String): TextAttributesKey? = when (type) {
-    "identifier" -> DefaultLanguageHighlighterColors.IDENTIFIER
-    "string" -> DefaultLanguageHighlighterColors.STRING
-    "number" -> DefaultLanguageHighlighterColors.NUMBER
-    "operator" -> DefaultLanguageHighlighterColors.OPERATION_SIGN
-    "keyword" -> DefaultLanguageHighlighterColors.KEYWORD
-    "end_of_query" -> DefaultLanguageHighlighterColors.SEMICOLON
-    "comment" -> DefaultLanguageHighlighterColors.LINE_COMMENT
-    else -> null
 }

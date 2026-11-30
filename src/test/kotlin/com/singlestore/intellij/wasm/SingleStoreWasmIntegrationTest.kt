@@ -4,8 +4,11 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.command.WriteCommandAction
-import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
 import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.colors.EditorColorsManager
+import com.intellij.openapi.editor.colors.EditorColorsScheme
+import com.intellij.openapi.editor.ex.EditorEx
+import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.EdtTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -15,6 +18,7 @@ import com.intellij.ui.jcef.JBCefJSQuery
 import com.singlestore.intellij.lsp.SingleStoreSqlFileType
 import com.singlestore.intellij.settings.SingleStoreLspSettings
 import com.singlestore.intellij.settings.SingleStoreLspConfigurable
+import java.awt.Color
 import java.awt.GraphicsEnvironment
 import java.sql.SQLException
 import java.util.concurrent.CountDownLatch
@@ -148,6 +152,17 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
             }
             val response = wasm.request(request)
             assertTrue("Expected WASM grammar completions", response.getAsJsonArray("completions").size() > 0)
+            val semanticResponse = wasm.request(JsonObject().apply {
+                addProperty("method", "tokens")
+                add("document", JsonObject().apply {
+                    addProperty("uri", "file:///tokens.s2db.sql")
+                    addProperty("text", "SELECT 'тест';")
+                })
+            })
+            assertEquals(
+                SemanticTokenColor.entries.map { it.tokenType }.toSet(),
+                semanticResponse.getAsJsonArray("types").map { it.asString }.toSet(),
+            )
 
             EdtTestUtil.runInEdtAndWait<RuntimeException> {
                 val file = myFixture.configureByText("query.s2db.sql", "SEL<caret>")
@@ -158,16 +173,48 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
                     "Expected SELECT completion; items=${items?.map { it.lookupString }}, text=$textAfterCompletion",
                     items?.any { it.lookupString == "SELECT" } == true || textAfterCompletion == "SELECT",
                 )
-                myFixture.configureByText("highlight.s2db.sql", "SELECT 'тест';")
+                val highlightedFile = myFixture.configureByText("highlight.s2db.sql", "SELECT 'тест';")
                 val highlights = myFixture.doHighlighting()
                 assertTrue(
                     "Expected WASM keyword highlighting: $highlights",
-                    highlights.any { it.forcedTextAttributesKey == DefaultLanguageHighlighterColors.KEYWORD && it.startOffset == 0 },
+                    highlights.any { it.forcedTextAttributesKey == SemanticTokenColor.KEYWORD.key && it.startOffset == 0 },
                 )
                 assertTrue(
                     "Expected WASM string highlighting: $highlights",
-                    highlights.any { it.forcedTextAttributesKey == DefaultLanguageHighlighterColors.STRING },
+                    highlights.any { it.forcedTextAttributesKey == SemanticTokenColor.STRING.key },
                 )
+                val editor = myFixture.editor as EditorEx
+                val originalScheme = editor.colorsScheme
+                val customScheme = EditorColorsManager.getInstance().globalScheme.clone() as EditorColorsScheme
+                val keywordColor = Color(12, 34, 56)
+                customScheme.setAttributes(SemanticTokenColor.KEYWORD.key, TextAttributes().apply { foregroundColor = keywordColor })
+                try {
+                    editor.colorsScheme = customScheme
+                    val keyword = highlights.first { it.forcedTextAttributesKey == SemanticTokenColor.KEYWORD.key }
+                    assertEquals(keywordColor, keyword.getTextAttributes(highlightedFile, editor.colorsScheme)?.foregroundColor)
+                } finally {
+                    editor.colorsScheme = originalScheme
+                }
+                val allTokensFile = myFixture.configureByText(
+                    "all-tokens.s2db.sql", "SELECT name, 'value', 42 FROM users WHERE id = 1; -- comment\n?",
+                )
+                val allHighlights = myFixture.doHighlighting()
+                val allEditor = myFixture.editor as EditorEx
+                val allOriginalScheme = allEditor.colorsScheme
+                val allCustomScheme = EditorColorsManager.getInstance().globalScheme.clone() as EditorColorsScheme
+                try {
+                    SemanticTokenColor.entries.forEachIndexed { index, token ->
+                        allCustomScheme.setAttributes(token.key, TextAttributes().apply { foregroundColor = Color(index + 1, 23, 45) })
+                    }
+                    allEditor.colorsScheme = allCustomScheme
+                    SemanticTokenColor.entries.forEachIndexed { index, token ->
+                        val highlight = allHighlights.firstOrNull { it.forcedTextAttributesKey == token.key }
+                        assertNotNull("Missing ${token.tokenType} semantic highlight: $allHighlights", highlight)
+                        assertEquals(Color(index + 1, 23, 45), highlight!!.getTextAttributes(allTokensFile, allEditor.colorsScheme)?.foregroundColor)
+                    }
+                } finally {
+                    allEditor.colorsScheme = allOriginalScheme
+                }
                 val configurable = SingleStoreLspConfigurable()
                 val content = (configurable.createComponent() as JPanel).components.filterIsInstance<JPanel>().single()
                 val pattern = content.components.filterIsInstance<JPanel>().first().components.filterIsInstance<JComboBox<*>>().single()

@@ -18,6 +18,7 @@
                                 implementationClass="com.singlestore.intellij.wasm.SingleStoreCompletionContributor"/>
         <externalAnnotator language="SingleStore SQL"
                            implementationClass="com.singlestore.intellij.wasm.SingleStoreSemanticAnnotator"/>
+        <colorSettingsPage implementation="com.singlestore.intellij.wasm.SingleStoreColorSettingsPage"/>
         <notificationGroup id="SingleStore WASM" displayType="BALLOON"/>
         <toolWindow id="SingleStore" anchor="left" icon="/icons/singlestore-toolwindow.svg"
                     factoryClass="com.singlestore.intellij.settings.SingleStoreConnectionsToolWindow"/>
