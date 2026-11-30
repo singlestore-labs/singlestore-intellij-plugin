@@ -12,6 +12,7 @@ import javax.swing.JComponent
 import javax.swing.JComboBox
 import javax.swing.JLabel
 import javax.swing.JPanel
+import javax.swing.JTextField
 import javax.swing.BoxLayout
 import java.awt.BorderLayout
 import java.awt.Component
@@ -23,6 +24,7 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
         toolTipText = "Matching files use SingleStore SQL instead of other language support."
     }
     private val refreshInterval = JComboBox(SchemaRefreshInterval.entries.toTypedArray())
+    private val queryRowLimit = JTextField(8)
     private val panel = JPanel(BorderLayout()).apply {
         add(JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
@@ -41,6 +43,11 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
                 add(JLabel("Schema refresh interval: ").apply { labelFor = refreshInterval })
                 add(refreshInterval)
             })
+            add(JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)).apply {
+                alignmentX = Component.LEFT_ALIGNMENT
+                add(JLabel("Maximum result rows: ").apply { labelFor = queryRowLimit })
+                add(queryRowLimit)
+            })
         }, BorderLayout.NORTH)
     }
 
@@ -50,7 +57,8 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
     override fun isModified(): Boolean {
         val state = SingleStoreLspSettings.getInstance().state
         return state.fileNamePattern != patternInput() ||
-            state.schemaRefreshIntervalMinutes != selectedInterval().minutes
+            state.schemaRefreshIntervalMinutes != selectedInterval().minutes ||
+            state.queryRowLimit.toString() != queryRowLimit.text.trim()
     }
 
     override fun apply() {
@@ -59,6 +67,10 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
         val pattern = patternInput()
         if (pattern.isEmpty() || pattern.any { it == '/' || it == '\\' || it.isISOControl() }) {
             throw ConfigurationException("Enter a non-empty file name pattern without path separators or control characters.")
+        }
+        val limit = queryRowLimit.text.trim().toIntOrNull()
+        if (limit == null || limit !in 1 until Int.MAX_VALUE) {
+            throw ConfigurationException("Maximum result rows must be a positive integer below ${Int.MAX_VALUE}.")
         }
         if (state.fileNamePattern != pattern) {
             ApplicationManager.getApplication().runWriteAction {
@@ -70,6 +82,7 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
                 if (!it.isDisposed) DaemonCodeAnalyzer.getInstance(it).restart()
             }
         }
+        synchronized(store) { state.queryRowLimit = limit }
         store.setSchemaRefreshInterval(selectedInterval().minutes)
     }
 
@@ -77,6 +90,7 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
         val state = SingleStoreLspSettings.getInstance().state
         fileNamePattern.selectedItem = state.fileNamePattern
         refreshInterval.selectedItem = SchemaRefreshInterval.fromMinutes(state.schemaRefreshIntervalMinutes)
+        queryRowLimit.text = state.queryRowLimit.toString()
     }
 
     private fun selectedInterval(): SchemaRefreshInterval =

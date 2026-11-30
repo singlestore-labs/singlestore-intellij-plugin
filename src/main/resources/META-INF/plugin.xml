@@ -24,9 +24,16 @@
                     factoryClass="com.singlestore.intellij.settings.SingleStoreConnectionsToolWindow"/>
         <fileTypeOverrider
                 implementation="com.singlestore.intellij.lsp.SingleStoreSqlFileTypeOverrider"/>
+        <fileEditorProvider implementation="com.singlestore.intellij.query.QueryResultsEditorProvider"/>
     </extensions>
     <projectListeners>
         <listener class="com.singlestore.intellij.wasm.SingleStoreFileListener"
                   topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
     </projectListeners>
+    <actions>
+        <action id="SingleStore.ExecuteQuery" class="com.singlestore.intellij.query.ExecuteQueryAction"
+                text="Execute SingleStore Selection or Current Query" icon="AllIcons.Actions.Execute">
+            <add-to-group group-id="EditorPopupMenu" anchor="first"/>
+        </action>
+    </actions>
 </idea-plugin>

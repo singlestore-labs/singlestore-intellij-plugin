@@ -13,6 +13,7 @@ import com.intellij.openapi.project.ProjectManager
 import com.intellij.util.xmlb.XmlSerializerUtil
 import com.intellij.util.messages.Topic
 import com.singlestore.intellij.wasm.SingleStoreWasmService
+import com.singlestore.intellij.query.SingleStoreQueryService
 import java.util.UUID
 
 internal const val DEFAULT_FILE_NAME_PATTERN = "*.s2db.sql"
@@ -68,6 +69,7 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
         var profilesMigrated: Boolean = false,
         var connections: MutableList<ConnectionProfile> = mutableListOf(),
         var activeConnectionId: String = "",
+        var queryRowLimit: Int = 200,
     )
 
     private var state = State(profilesMigrated = true)
@@ -190,6 +192,7 @@ class SingleStoreLspSettings : PersistentStateComponent<SingleStoreLspSettings.S
     private fun changed(restart: Boolean) {
         val app = ApplicationManager.getApplication()
         if (restart) {
+            app.getService(SingleStoreQueryService::class.java).invalidateConnection()
             val service = app.getService(SingleStoreWasmService::class.java)
             service.restart()
             if (activeId().isNotEmpty()) service.startActiveConnection()

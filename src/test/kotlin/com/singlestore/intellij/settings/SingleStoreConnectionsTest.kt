@@ -15,10 +15,39 @@ import javax.swing.JComboBox
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
+import javax.swing.JTextField
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.TreePath
 
 class SingleStoreConnectionsTest : BasePlatformTestCase() {
+    fun testQueryRowLimitSettingsAndPersistence() {
+        val store = SingleStoreLspSettings.getInstance()
+        val oldLimit = store.state.queryRowLimit
+        val configurable = SingleStoreLspConfigurable()
+        val content = (configurable.createComponent() as JPanel).components.filterIsInstance<JPanel>().single()
+        val row = content.components.filterIsInstance<JPanel>()[2]
+        val field = row.components.filterIsInstance<JTextField>().single()
+        assertSame(field, row.components.filterIsInstance<JLabel>().single().labelFor)
+        try {
+            assertEquals(200, SingleStoreLspSettings.State().queryRowLimit)
+            configurable.reset()
+            field.text = "0"
+            assertTrue(configurable.isModified)
+            assertThrows(ConfigurationException::class.java) { configurable.apply() }
+            assertEquals(oldLimit, store.state.queryRowLimit)
+            field.text = "250"
+            configurable.apply()
+            assertEquals(250, store.state.queryRowLimit)
+            val saved = XmlSerializer.serialize(store.state)!!
+            assertEquals(250, XmlSerializer.deserialize(saved, SingleStoreLspSettings.State::class.java).queryRowLimit)
+            field.text = "99"
+            configurable.reset()
+            assertEquals("250", field.text)
+        } finally {
+            store.state.queryRowLimit = oldLimit
+        }
+    }
+
     fun testSchemaRefreshIntervalPersistenceAndSettings() {
         val store = SingleStoreLspSettings.getInstance()
         val originalInterval = store.state.schemaRefreshIntervalMinutes

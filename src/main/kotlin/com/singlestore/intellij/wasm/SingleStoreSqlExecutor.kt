@@ -5,12 +5,14 @@ import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import com.singlestore.intellij.settings.SingleStoreLspSettings
+import com.singlestore.intellij.query.QueryResult
 import com.singlestore.jdbc.Driver
 import java.math.BigDecimal
 import java.net.URI
 import java.net.URLEncoder
 import java.sql.Connection
 import java.sql.SQLException
+import java.util.Base64
 import java.util.Properties
 
 internal interface SqlExecutor : AutoCloseable {
@@ -21,6 +23,7 @@ internal class SingleStoreSqlExecutor(
     private val settings: SingleStoreLspSettings.State,
     private val onConnectionChanged: (Boolean) -> Unit = {},
     private val connect: (String, Properties) -> Connection? = { url, properties -> Driver().connect(url, properties) },
+    private val socketTimeoutMillis: Int = 30000,
 ) : SqlExecutor {
     private val connections = mutableMapOf<String, Connection>()
 
@@ -92,6 +95,54 @@ internal class SingleStoreSqlExecutor(
         }
     }
 
+    internal fun executeUserStatement(sql: String, maxRows: Int, isCurrent: () -> Boolean = { true }): List<QueryResult> {
+        require(maxRows in 1 until Int.MAX_VALUE) { "Result row limit must be a positive integer below ${Int.MAX_VALUE}." }
+        val existing = connections[settings.dbName]
+        if (existing != null && existing.isClosed) {
+            throw SQLException("The query session was disconnected; retry to open a new session.", "08003")
+        }
+        val connection = connection(settings.dbName)
+        check(isCurrent()) { "The connection changed or the project closed; remaining statements were not executed." }
+        connection.createStatement().use { statement ->
+            statement.maxRows = maxRows + 1
+            check(isCurrent()) { "The connection changed or the project closed; remaining statements were not executed." }
+            var hasRows = statement.execute(sql)
+            val results = mutableListOf<QueryResult>()
+            while (true) {
+                if (hasRows) {
+                    val rows = requireNotNull(statement.resultSet) { "SQL returned no result set." }
+                    rows.use {
+                        val columns = (1..it.metaData.columnCount).map { column -> it.metaData.getColumnLabel(column) }
+                        val values = mutableListOf<List<String?>>()
+                        var truncated = false
+                        while (it.next()) {
+                            if (values.size == maxRows) {
+                                truncated = true
+                                break
+                            }
+                            values.add(columns.indices.map { index ->
+                                when (val value = it.getObject(index + 1)) {
+                                    null -> null
+                                    is ByteArray -> Base64.getEncoder().encodeToString(value)
+                                    else -> value.toString()
+                                }
+                            })
+                        }
+                        results.add(QueryResult.Rows(columns, values, truncated))
+                    }
+                } else {
+                    val count = statement.updateCount
+                    if (count == -1) break
+                    results.add(QueryResult.Update(count))
+                }
+                hasRows = statement.moreResults
+            }
+            return results
+        }
+    }
+
+    internal fun isUserSessionClosed(): Boolean = connections[settings.dbName]?.isClosed == true
+
     private fun connection(database: String): Connection {
         connections[database]?.takeIf { !it.isClosed }?.let { return it }
         val host = settings.dbHost
@@ -104,7 +155,7 @@ internal class SingleStoreSqlExecutor(
             setProperty("password", settings.dbPassword)
             setProperty("sslMode", if (settings.dbSsl) "verify-full" else "disable")
             setProperty("connectTimeout", "10000")
-            setProperty("socketTimeout", "30000")
+            setProperty("socketTimeout", socketTimeoutMillis.toString())
         }
         val encodedDatabase = URLEncoder.encode(database, Charsets.UTF_8).replace("+", "%20")
         return requireNotNull(connect("jdbc:singlestore://$authority/$encodedDatabase", properties)) {

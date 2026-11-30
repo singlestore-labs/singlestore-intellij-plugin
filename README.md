@@ -6,7 +6,7 @@ Provides SingleStore SQL completion and semantic highlighting for `.s2db.sql` fi
 
 - IntelliJ IDEA Community 2024.3.6 with a JCEF-capable JetBrains Runtime has been tested. Other IDE versions and products have not been validated.
 - A graphical environment and JCEF-enabled runtime are required. The plugin reports an error if JCEF is unavailable.
-- A SingleStore database is optional; it is used only for schema-aware suggestions.
+- A SingleStore database is optional for language features, and required for schema-aware suggestions and query execution.
 
 ## Configuration
 
@@ -23,6 +23,14 @@ Expand the active connection in the tool window to browse the schema returned by
 In **Settings → Tools → SingleStore Language Server**, choose a schema refresh interval of 1, 5 (default), 10 or 30 minutes, or **Never (0)** to disable periodic refreshes. The initial fetch and manual refresh remain available. Changes take effect without restarting the connection. Choose a **File name pattern** (default `*.s2db.sql`, or `*.sql`) or enter a custom filename pattern using `*` and `?` wildcards. Matching is case-insensitive, applies to the filename rather than the path, and uses SingleStore SQL instead of other language support for those files. Switching, editing or deactivating the active connection restarts the local WASM host without restarting the IDE.
 
 Customize each language-server semantic token color in **Settings → Editor → Color Scheme → SingleStore SQL**. By default, each token type inherits the active color scheme's corresponding editor style; overrides are saved in the selected color scheme.
+
+## Running SQL
+
+Activate a connection, then right-click a SingleStore SQL editor and choose **Execute SingleStore Selection or Current Query**. With a selection, statements in the selected text run sequentially; otherwise, the statement at the caret runs. The parser recognizes line-level `DELIMITER` commands, quoted text and SQL comments. Execution stops at the first error.
+
+Results and update counts appear in a separate editor tab. Result sets show at most 200 rows by default; change **Maximum result rows** in **Settings → Tools → SingleStore Language Server**. The tab indicates when more rows are available. This is a result-display limit, not a SQL `LIMIT` clause.
+
+Queries use a dedicated connection that persists across runs, so session variables and transactions are retained. Switching, editing, deleting or deactivating the active connection closes that session; uncommitted changes may be lost. Statements already running are not cancelled by closing the results tab or switching connections, but remaining statements in a batch are stopped. Only one query batch can run at a time.
 
 The bundled 0.2.2 server can report incorrect token positions after unquoted non-ASCII characters it does not recognize. Quoted Unicode strings and comments are supported.
 
