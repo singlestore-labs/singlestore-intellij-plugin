@@ -38,6 +38,9 @@ class SingleStoreConnectionsTest : BasePlatformTestCase() {
 
             val configurable = SingleStoreLspConfigurable()
             val content = (configurable.createComponent() as JPanel).components.filterIsInstance<JPanel>().single()
+            val logo = content.components.filterIsInstance<JLabel>().single()
+            assertTrue(logo.icon.iconWidth > 0)
+            assertEquals("SingleStore", logo.accessibleContext.accessibleName)
             val row = content.components.filterIsInstance<JPanel>()[1]
             val selector = row.components.filterIsInstance<JComboBox<*>>().single()
             val label = row.components.filterIsInstance<JLabel>().single()

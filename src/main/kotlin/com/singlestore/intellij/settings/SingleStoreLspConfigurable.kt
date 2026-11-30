@@ -6,12 +6,15 @@ import com.intellij.openapi.fileTypes.ex.FileTypeManagerEx
 import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.util.IconLoader
+import com.intellij.util.ui.JBUI
 import javax.swing.JComponent
 import javax.swing.JComboBox
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.BoxLayout
 import java.awt.BorderLayout
+import java.awt.Component
 import java.awt.FlowLayout
 
 class SingleStoreLspConfigurable : SearchableConfigurable {
@@ -23,11 +26,18 @@ class SingleStoreLspConfigurable : SearchableConfigurable {
     private val panel = JPanel(BorderLayout()).apply {
         add(JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            add(JLabel(IconLoader.getIcon("/icons/singlestore_logo.png", SingleStoreLspConfigurable::class.java)).apply {
+                alignmentX = Component.LEFT_ALIGNMENT
+                border = JBUI.Borders.emptyBottom(12)
+                accessibleContext.accessibleName = "SingleStore"
+            })
             add(JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)).apply {
+                alignmentX = Component.LEFT_ALIGNMENT
                 add(JLabel("File name pattern: ").apply { labelFor = fileNamePattern })
                 add(fileNamePattern)
             })
             add(JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)).apply {
+                alignmentX = Component.LEFT_ALIGNMENT
                 add(JLabel("Schema refresh interval: ").apply { labelFor = refreshInterval })
                 add(refreshInterval)
             })
