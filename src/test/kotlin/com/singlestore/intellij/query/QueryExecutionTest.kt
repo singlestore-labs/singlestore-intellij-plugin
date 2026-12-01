@@ -1,5 +1,7 @@
 package com.singlestore.intellij.query
 
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.testFramework.replaceService
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.singlestore.intellij.settings.SingleStoreLspSettings
 import com.singlestore.intellij.wasm.SingleStoreSqlExecutor
@@ -199,6 +201,56 @@ class QueryExecutionTest : BasePlatformTestCase() {
             assertTrue(closed.await(5, TimeUnit.SECONDS))
         } finally {
             allowConnect.countDown()
+            settings.state.activeConnectionId = oldActive
+            service.dispose()
+        }
+    }
+
+    fun testHistoryRecordsAttemptedStatementsIncludingFailures() {
+        val settings = SingleStoreLspSettings.getInstance()
+        val oldActive = settings.state.activeConnectionId
+        val history = QueryHistory()
+        ApplicationManager.getApplication().replaceService(QueryHistory::class.java, history, testRootDisposable)
+        val service = SingleStoreQueryService { state ->
+            SingleStoreSqlExecutor(state, connect = { _, _ ->
+                proxy<Connection> { method, _ ->
+                    when (method) {
+                        "isClosed" -> false
+                        "close" -> null
+                        "createStatement" -> proxy<Statement> { call, args ->
+                            when (call) {
+                                "setMaxRows", "close" -> null
+                                "execute" -> {
+                                    if (args!![0] == "bad") throw SQLException("syntax error", "42000")
+                                    false
+                                }
+                                "getUpdateCount" -> -1
+                                else -> error("Unexpected statement call: $call")
+                            }
+                        }
+                        else -> error("Unexpected connection call: $method")
+                    }
+                }
+            })
+        }
+        try {
+            settings.state.activeConnectionId = "test"
+            fun run(sql: List<String>) = service.run("test", SingleStoreLspSettings.State(dbHost = "example"), sql, 200) {}.get(5, TimeUnit.SECONDS)
+            run(listOf("first", "bad", "never"))
+            assertEquals(listOf("bad", "first"), history.entries().map { it.sql })
+            run(listOf("first"))
+            assertEquals(listOf("first", "bad", "first"), history.entries().map { it.sql })
+            assertTrue(QueryHistory().entries().isEmpty())
+            val failingService = SingleStoreQueryService { state ->
+                SingleStoreSqlExecutor(state, connect = { _, _ -> throw SQLException("connection failed", "08001") })
+            }
+            try {
+                failingService.run("test", SingleStoreLspSettings.State(dbHost = "example"), listOf("not sent"), 200) {}.get(5, TimeUnit.SECONDS)
+                assertEquals(listOf("first", "bad", "first"), history.entries().map { it.sql })
+            } finally {
+                failingService.dispose()
+            }
+        } finally {
             settings.state.activeConnectionId = oldActive
             service.dispose()
         }

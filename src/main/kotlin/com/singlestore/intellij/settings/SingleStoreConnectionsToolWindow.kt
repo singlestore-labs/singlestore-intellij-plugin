@@ -17,6 +17,7 @@ import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.content.ContentFactory
 import com.intellij.ui.treeStructure.Tree
+import com.singlestore.intellij.query.QueryHistoryPanel
 import com.singlestore.intellij.wasm.SchemaObject
 import com.singlestore.intellij.wasm.SingleStoreSqlExecutor
 import com.singlestore.intellij.wasm.SingleStoreWasmService
@@ -35,6 +36,7 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JPasswordField
 import javax.swing.JTextField
+import javax.swing.JSplitPane
 import javax.swing.SwingUtilities
 import javax.swing.event.TreeExpansionEvent
 import javax.swing.event.TreeWillExpandListener
@@ -141,7 +143,11 @@ internal class ConnectionsPanel(
             })
         }
         add(actions, BorderLayout.NORTH)
-        add(JBScrollPane(tree), BorderLayout.CENTER)
+        val historyPanel = QueryHistoryPanel(project)
+        Disposer.register(this, historyPanel)
+        add(JSplitPane(JSplitPane.VERTICAL_SPLIT, JBScrollPane(tree), historyPanel).apply {
+            resizeWeight = 0.65
+        }, BorderLayout.CENTER)
         ApplicationManager.getApplication().messageBus.connect(this).subscribe(
             ConnectionListener.TOPIC, ConnectionListener {
                 if (SwingUtilities.isEventDispatchThread()) refresh()

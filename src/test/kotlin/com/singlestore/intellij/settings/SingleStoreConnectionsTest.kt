@@ -15,6 +15,7 @@ import javax.swing.JComboBox
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
+import javax.swing.JSplitPane
 import javax.swing.JTextField
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.TreePath
@@ -172,7 +173,7 @@ class SingleStoreConnectionsTest : BasePlatformTestCase() {
         val panel = ConnectionsPanel(project, store, { catalog }) { connected }
         try {
             store.save(ConnectionProfile(name = "First", host = "one", username = "user"), "")
-            val tree = panel.components.filterIsInstance<JScrollPane>().single().viewport.view as Tree
+            val tree = (panel.components.filterIsInstance<JSplitPane>().single().topComponent as JScrollPane).viewport.view as Tree
             fun connectionNode(): DefaultMutableTreeNode =
                 (tree.model.root as DefaultMutableTreeNode).getChildAt(0) as DefaultMutableTreeNode
             tree.selectionPath = TreePath(connectionNode().path)

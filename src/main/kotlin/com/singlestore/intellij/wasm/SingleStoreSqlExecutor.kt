@@ -95,7 +95,9 @@ internal class SingleStoreSqlExecutor(
         }
     }
 
-    internal fun executeUserStatement(sql: String, maxRows: Int, isCurrent: () -> Boolean = { true }): List<QueryResult> {
+    internal fun executeUserStatement(
+        sql: String, maxRows: Int, isCurrent: () -> Boolean = { true }, onExecuting: () -> Unit = {},
+    ): List<QueryResult> {
         require(maxRows in 1 until Int.MAX_VALUE) { "Result row limit must be a positive integer below ${Int.MAX_VALUE}." }
         val existing = connections[settings.dbName]
         if (existing != null && existing.isClosed) {
@@ -106,6 +108,7 @@ internal class SingleStoreSqlExecutor(
         connection.createStatement().use { statement ->
             statement.maxRows = maxRows + 1
             check(isCurrent()) { "The connection changed or the project closed; remaining statements were not executed." }
+            onExecuting()
             var hasRows = statement.execute(sql)
             val results = mutableListOf<QueryResult>()
             while (true) {

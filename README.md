@@ -32,6 +32,8 @@ Results and update counts appear in a separate editor tab. Result sets show at m
 
 Queries use a dedicated connection that persists across runs, so session variables and transactions are retained. Switching, editing, deleting or deactivating the active connection closes that session; uncommitted changes may be lost. Statements already running are not cancelled by closing the results tab or switching connections, but remaining statements in a batch are stopped. Only one query batch can run at a time.
 
+The **Query History** panel beneath connections lists each attempted statement, including failed statements, newest first. Select an entry to see its full SQL, then double-click it, press Enter, or use **Run selected query** to run it against the currently active connection. Queries skipped after an error or before connecting are not recorded. History is shared across projects for the current IDE session only and is lost when the IDE closes.
+
 The bundled 0.2.2 server can report incorrect token positions after unquoted non-ASCII characters it does not recognize. Quoted Unicode strings and comments are supported.
 
 The supplied WASM build does not provide usable diagnostics or hover information. This plugin does not offer those features.

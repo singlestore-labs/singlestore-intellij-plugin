@@ -1,6 +1,7 @@
 package com.singlestore.intellij.query
 
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
 import com.singlestore.intellij.settings.SingleStoreLspSettings
@@ -83,7 +84,9 @@ class SingleStoreQueryService internal constructor(
                                 sessionId = connectionId
                             }
                             try {
-                                current.executeUserStatement(sql, maxRows, isCurrent)
+                                current.executeUserStatement(sql, maxRows, isCurrent) {
+                                    ApplicationManager.getApplication().getService(QueryHistory::class.java).record(sql)
+                                }
                             } catch (error: SQLException) {
                                 val disconnected = try {
                                     error.sqlState?.startsWith("08") == true || current.isUserSessionClosed()
