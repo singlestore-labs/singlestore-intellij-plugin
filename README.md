@@ -54,3 +54,17 @@ The bundled WASM server and its Go dependencies, and the bundled JDBC driver, ar
 ## Release
 
 The first Marketplace upload must be made manually. After the listing is established, pushing a stable `vMAJOR.MINOR.PATCH` tag triggers the [release workflow](.github/workflows/release.yml): both variants must pass tests and verification before they are signed and published, legacy first. Prerelease tags are not published by this workflow. Required repository secrets: `PUBLISH_TOKEN`, `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, `PRIVATE_KEY_PASSWORD`. Confirm Marketplace listing, vendor and legal details before publishing.
+Push a version tag to trigger the [release workflow](.github/workflows/release.yml):
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+The workflow builds the plugin, signs it, publishes it to the [JetBrains Marketplace](https://plugins.jetbrains.com/), and creates a GitHub Release with the ZIP attached.
+
+Required repository secrets: `PUBLISH_TOKEN`, `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, `PRIVATE_KEY_PASSWORD`.
+
+## Disclaimer
+
+Attention: The code in this repository is intended for experimental use only and is not fully tested, documented, or supported by SingleStore. Visit the SingleStore Forums to ask questions about this repository.
