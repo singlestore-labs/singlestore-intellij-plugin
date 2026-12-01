@@ -1,106 +1,61 @@
 # SingleStore IntelliJ Plugin
 
-IntelliJ IDEA plugin that integrates the [SingleStore language server](https://github.com/singlestore-labs/language-server) to provide SQL intelligence for `.s2db.sql` files.
-
-## Features
-
-- **LSP integration** — activates automatically for any file ending in `.s2db.sql`; can optionally be extended to every `.sql` file (see [Enable for all .sql files](#enable-for-all-sql-files))
-- **Transport flexibility** — connects to the language server over TCP or WebSocket; the protocol is inferred from the server address (no separate dropdown needed)
-- **Schema-aware completions** — forwards database credentials to the language server on startup so it can introspect your SingleStore engine for table, column, and procedure completions
-- **Live configuration updates** — applying settings changes takes effect immediately without restarting the IDE (see [Configuration behaviour](#configuration-behaviour) below)
-- **Custom file icon** — `.s2db.sql` files get a SingleStore icon in the Project tree and editor tabs (light and dark theme variants included)
+Provides SingleStore SQL completion and semantic highlighting for `.s2db.sql` files using the bundled [SingleStore language server](https://github.com/singlestore/language-server) WebAssembly build. The plugin uses native JetBrains editor APIs and runs the WASM module locally in JCEF; no language-server process, TCP endpoint, WebSocket, or JetBrains LSP subscription is required.
 
 ## Requirements
 
-- A JetBrains IDE **version 2024.3 or later** that includes the IntelliJ LSP client. The LSP client ships with all paid JetBrains IDEs; it is **not** available in IntelliJ IDEA Community edition.
-
-  Confirmed compatible IDEs:
-  - IntelliJ IDEA Ultimate
-  - WebStorm
-  - PyCharm Professional
-  - GoLand
-  - CLion
-  - Rider
-  - DataGrip
-  - RubyMine
-
-- A running [SingleStore language server](https://github.com/singlestore-labs/language-server) instance accessible from your machine
+- The legacy build targets IntelliJ IDEA 2024.3 through 2025.3; the modern build targets 2025.3.1 through 2026.3. A JCEF-capable JetBrains Runtime is required.
+- IntelliJ IDEA Community 2024.3.6 has been tested interactively. Other IDE versions and products may not have been tested interactively.
+- A graphical environment and JCEF-enabled runtime are required. The plugin reports an error if JCEF is unavailable.
+- A SingleStore database is optional for language features, and required for schema-aware suggestions and query execution.
 
 ## Configuration
 
-Open **Settings → Tools → SingleStore Language Server**.
+Open the **SingleStore** tool window on the left to add, edit, delete, activate or deactivate named connections. Double-click a connection to toggle its active state. Connections and the active selection are shared across projects; only one connection is active at a time. Use **Test connection** in the form to check settings without saving. When editing, leave the password blank to keep it, or select **Remove saved password** to clear it.
 
-### Server address
+The connection list shows a green icon when a JDBC connection has been established and a red icon when disconnected. The status reflects the latest observed connection activity, not a continuous health check; an active connection can remain disconnected if its database is unreachable. Activating a connection starts the local host and attempts database access in the background. Opening the tool window also starts the host for an existing active connection.
 
-The protocol is inferred automatically from the address format:
+Enter the host, port, username, optional password and database to enable schema-aware completions. The bundled SingleStore JDBC driver connects directly to the database; credentials are not sent to the WASM module. **Use SSL** enables TLS with certificate and hostname verification. Connection profiles are stored in the IDE's `singlestore-lsp.xml` settings file; passwords use the IDE Password Safe. Existing single-connection settings are migrated to an active profile.
 
-| Format | Protocol |
-|---|---|
-| `host:port` (e.g. `127.0.0.1:8080`) | TCP |
-| `ws://host:port` | WebSocket |
-| `wss://host:port` | WebSocket over TLS |
+With no active connection, grammar-based completion and highlighting remain available. Database version detection may delay initial startup while an active database is unreachable. Schema is refreshed on startup and periodically; a failed refresh is reported in the IDE. Activating a connection selects it for schema access; it does not guarantee that the server is reachable.
 
-### Database credentials
+Suggestions returned by the SingleStore language server are matched case-insensitively, regardless of the IDE's completion case-sensitivity setting.
 
-These are forwarded to the language server as `initializationOptions.database` so it can connect to your SingleStore engine and provide schema-aware completions:
+Expand the active connection in the tool window to browse the schema returned by the language server's metadata refresh, including databases, tables, columns and other available objects. Use **Refresh schema** in the toolbar to refresh it immediately. A failed refresh retains the last successfully displayed schema; switching or deactivating the connection clears it.
 
-| Field | Description |
-|---|---|
-| **Database host** | Hostname or IP of the SingleStore engine |
-| **Database port** | MySQL-protocol port (default `3306`) |
-| **Database username** | User with at least read access to the target schemas |
-| **Database password** | Password for the database user |
-| **Database name** | Default database (optional) |
-| **Use SSL** | Enable TLS for the database connection |
+In **Settings → Tools → SingleStore Language Server**, choose a schema refresh interval of 1, 5 (default), 10 or 30 minutes, or **Never (0)** to disable periodic refreshes. The initial fetch and manual refresh remain available. Changes take effect without restarting the connection. Choose a **File name pattern** (default `*.s2db.sql`, or `*.sql`) or enter a custom filename pattern using `*` and `?` wildcards. Matching is case-insensitive, applies to the filename rather than the path, and uses SingleStore SQL instead of other language support for those files. Switching, editing or deactivating the active connection restarts the local WASM host without restarting the IDE.
 
-> If no database credentials are provided, or the connection fails, the language server still starts and provides syntax highlighting and grammar-based completions — only schema-aware features (table/column completions) will be unavailable.
+Customize each language-server semantic token color in **Settings → Editor → Color Scheme → SingleStore SQL**. By default, each token type inherits the active color scheme's corresponding editor style; overrides are saved in the selected color scheme.
 
-### Enable for all `.sql` files
+## Running SQL
 
-By default the SingleStore language server only handles files ending in `.s2db.sql`, so it doesn't interfere with any other SQL tooling installed in your IDE.
+Activate a connection, then press **Ctrl+Enter** (**Cmd+Enter** on macOS) in a SingleStore SQL editor, or right-click and choose **Execute SingleStore Selection or Current Query**. With a selection, statements in the selected text run sequentially; otherwise, the statement at the caret runs. The parser recognizes line-level `DELIMITER` commands, quoted text and SQL comments. Execution stops at the first error.
 
-Enable **Enable for all .sql files (overrides other SQL suggestions)** to route every `*.sql` file through the SingleStore language server instead:
+Results and update counts appear in a separate editor tab. Result sets show at most 200 rows by default; change **Maximum result rows** in **Settings → Tools → SingleStore Language Server**. The tab indicates when more rows are available. This is a result-display limit, not a SQL `LIMIT` clause.
 
-- Any file with the `.sql` extension is opened as a **SingleStore SQL** file (custom file type + icon).
-- The language server is attached to it, so completions, diagnostics, hover, etc. come from the SingleStore server.
-- Suggestions from other SQL plugins (IntelliJ's built-in SQL, DataGrip's SQL dialect providers, third-party SQL plugins) are suppressed for those files because they target the generic `SQL` file type / language, not our custom one.
+Queries use a dedicated connection that persists across runs, so session variables and transactions are retained. Switching, editing, deleting or deactivating the active connection closes that session; uncommitted changes may be lost. Statements already running are not cancelled by closing the results tab or switching connections, but remaining statements in a batch are stopped. Only one query batch can run at a time.
 
-Toggling the checkbox takes effect immediately: file-type detection is refreshed for all opened `.sql` files and the language server is restarted to re-evaluate which files it should attach to. `.s2db.sql` files are unaffected — they are always handled by the SingleStore server regardless of this setting.
+The **Query History** panel beneath connections lists each attempted statement, including failed statements, newest first. Select an entry to see its full SQL, then double-click it, press Enter, or use **Run selected query** to run it against the currently active connection. Queries skipped after an error or before connecting are not recorded. History is shared across projects for the current IDE session only and is lost when the IDE closes.
 
-## Configuration behaviour
+The bundled 0.2.2 server can report incorrect token positions after unquoted non-ASCII characters it does not recognize. Quoted Unicode strings and comments are supported.
 
-Changes applied via **Settings → Tools → SingleStore Language Server** take effect immediately for all open projects without restarting the IDE:
-
-- **Server address changed** — the plugin closes the current connection, creates a new proxy to the new address, and restarts the LSP session. Open `.s2db.sql` files reconnect automatically.
-- **Database credentials changed** — the plugin sends a `workspace/didChangeConfiguration` notification to the running language server with the updated `database` block. The server drops its existing database connection, opens a fresh one, and restarts the schema cache updater — no LSP session interruption occurs.
-- **"Enable for all .sql files" toggled** — the plugin invalidates the file-type cache so open `.sql` editors immediately switch to (or away from) the SingleStore file type, and restarts the LSP server so it re-scans open files against the new attachment rules.
+The supplied WASM build does not provide usable diagnostics or hover information. This plugin does not offer those features.
 
 ## Development
 
-### Prerequisites
+Use JDK 21 for Gradle. Select `-PideVariant=legacy` (the default) or `-PideVariant=modern`. Run `./gradlew test buildPlugin verifyPluginStructure verifyPluginProjectConfiguration verifyPlugin -PideVariant=legacy` and repeat for `modern`. Plugin Verifier downloads the configured IDEs and reports use of the experimental `FileTypeOverrider` API. The deliberately bounded compatibility ranges produce an `until-build` configuration warning.
 
-- A JDK with `javac` (full JDK, not just a JRE). The build uses [Temurin](https://adoptium.net/) 17+ by default.
+The variants have distinct versions: the legacy ZIP uses a `-legacy` suffix and the modern ZIP uses the base version. The modern descriptor requires `com.intellij.modules.jcef`; older IDEs provide JCEF as part of the platform. IDE compatibility outside the verified range is not advertised.
 
-### Run in a sandbox IDE
+The JCEF integration tests require a graphical display and a JetBrains Runtime 21 with JCEF. Supply that runtime as a Gradle Java toolchain and run `./gradlew test -PjcefTest`. Headless test runs skip those tests.
 
-```bash
-./gradlew runIde -Dorg.gradle.java.home=/path/to/jdk
-```
+## Third-party components
 
-### Run tests
-
-```bash
-./gradlew test -Dorg.gradle.java.home=/path/to/jdk
-```
-
-### Build distributable ZIP
-
-```bash
-./gradlew buildPlugin -Dorg.gradle.java.home=/path/to/jdk
-```
+The bundled WASM server and its Go dependencies, and the bundled JDBC driver, are listed with license texts and source links in `src/main/resources/wasm/THIRD-PARTY-NOTICES` and `src/main/resources/wasm/licenses`.
 
 ## Release
 
+The first Marketplace upload must be made manually. After the listing is established, pushing a stable `vMAJOR.MINOR.PATCH` tag triggers the [release workflow](.github/workflows/release.yml): both variants must pass tests and verification before they are signed and published, legacy first. Prerelease tags are not published by this workflow. Required repository secrets: `PUBLISH_TOKEN`, `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, `PRIVATE_KEY_PASSWORD`. Confirm Marketplace listing, vendor and legal details before publishing.
 Push a version tag to trigger the [release workflow](.github/workflows/release.yml):
 
 ```bash
