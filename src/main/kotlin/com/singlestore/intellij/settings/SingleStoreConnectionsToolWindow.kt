@@ -70,6 +70,8 @@ internal class ConnectionsPanel(
         ApplicationManager.getApplication().getService(SingleStoreWasmService::class.java).isConnected(it)
     },
 ) : JPanel(BorderLayout()), Disposable {
+    @Volatile
+    private var disposed = false
     private val root = DefaultMutableTreeNode()
     private val model = DefaultTreeModel(root)
     private val tree = Tree(model)
@@ -152,7 +154,7 @@ internal class ConnectionsPanel(
             ConnectionListener.TOPIC, ConnectionListener {
                 if (SwingUtilities.isEventDispatchThread()) refresh()
                 else ApplicationManager.getApplication().invokeLater {
-                    if (!Disposer.isDisposed(this)) refresh()
+                    if (!disposed) refresh()
                 }
             },
         )
@@ -271,7 +273,7 @@ internal class ConnectionsPanel(
         store.activate(if (profile.id == store.activeId()) null else profile.id)
     }
 
-    override fun dispose() = Unit
+    override fun dispose() { disposed = true }
 
     companion object {
         private val CONNECTED_ICON = IconLoader.getIcon("/icons/connection-connected.svg", ConnectionsPanel::class.java)

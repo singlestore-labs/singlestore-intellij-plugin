@@ -4,7 +4,6 @@ import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.util.Disposer
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import java.awt.BorderLayout
@@ -33,6 +32,8 @@ internal class QueryHistoryPanel(
     private val history: QueryHistory = ApplicationManager.getApplication().getService(QueryHistory::class.java),
     private val rerun: (String) -> Unit = { executeQueries(project, listOf(it)) },
 ) : JPanel(BorderLayout()), Disposable {
+    @Volatile
+    private var disposed = false
     private val model = DefaultListModel<QueryHistoryEntry>()
     private val list = JBList(model)
     private val sql = JTextArea().apply {
@@ -92,7 +93,7 @@ internal class QueryHistoryPanel(
             QueryHistoryListener.TOPIC, QueryHistoryListener {
                 if (SwingUtilities.isEventDispatchThread()) refresh()
                 else ApplicationManager.getApplication().invokeLater {
-                    if (!Disposer.isDisposed(this)) refresh()
+                    if (!disposed) refresh()
                 }
             },
         )
@@ -113,7 +114,7 @@ internal class QueryHistoryPanel(
         list.selectedValue?.let { rerun(it.sql) }
     }
 
-    override fun dispose() = Unit
+    override fun dispose() { disposed = true }
 
     companion object {
         private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())

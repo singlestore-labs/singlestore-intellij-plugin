@@ -4,7 +4,8 @@ Provides SingleStore SQL completion and semantic highlighting for `.s2db.sql` fi
 
 ## Requirements
 
-- IntelliJ IDEA Community 2024.3.6 with a JCEF-capable JetBrains Runtime has been tested. Other IDE versions and products have not been validated.
+- The legacy build targets IntelliJ IDEA 2024.3 through 2025.3; the modern build targets 2025.3.1 through 2026.3. A JCEF-capable JetBrains Runtime is required.
+- IntelliJ IDEA Community 2024.3.6 has been tested interactively. Other IDE versions and products may not have been tested interactively.
 - A graphical environment and JCEF-enabled runtime are required. The plugin reports an error if JCEF is unavailable.
 - A SingleStore database is optional for language features, and required for schema-aware suggestions and query execution.
 
@@ -40,14 +41,16 @@ The supplied WASM build does not provide usable diagnostics or hover information
 
 ## Development
 
-A JDK 17 or newer is required for Gradle. Run `./gradlew test` for headless tests and `./gradlew buildPlugin` to build the distributable ZIP.
+Use JDK 21 for Gradle. Select `-PideVariant=legacy` (the default) or `-PideVariant=modern`. Run `./gradlew test buildPlugin verifyPluginStructure verifyPluginProjectConfiguration verifyPlugin -PideVariant=legacy` and repeat for `modern`. Plugin Verifier downloads the configured IDEs and reports use of the experimental `FileTypeOverrider` API. The deliberately bounded compatibility ranges produce an `until-build` configuration warning.
+
+The variants have distinct versions: the legacy ZIP uses a `-legacy` suffix and the modern ZIP uses the base version. The modern descriptor requires `com.intellij.modules.jcef`; older IDEs provide JCEF as part of the platform. IDE compatibility outside the verified range is not advertised.
 
 The JCEF integration tests require a graphical display and a JetBrains Runtime 21 with JCEF. Supply that runtime as a Gradle Java toolchain and run `./gradlew test -PjcefTest`. Headless test runs skip those tests.
 
 ## Third-party components
 
-The bundled WASM server is distributed under Apache-2.0, and its Go runtime under the Go license; both license texts are in `src/main/resources/wasm`. The bundled [SingleStore JDBC driver](https://github.com/memsql/S2-JDBC-Connector) is LGPL-2.1-or-later; its source and license are available from that project.
+The bundled WASM server and its Go dependencies, and the bundled JDBC driver, are listed with license texts and source links in `src/main/resources/wasm/THIRD-PARTY-NOTICES` and `src/main/resources/wasm/licenses`.
 
 ## Release
 
-Push a version tag to trigger the [release workflow](.github/workflows/release.yml). Required repository secrets: `PUBLISH_TOKEN`, `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, `PRIVATE_KEY_PASSWORD`.
+The first Marketplace upload must be made manually. After the listing is established, pushing a stable `vMAJOR.MINOR.PATCH` tag triggers the [release workflow](.github/workflows/release.yml): both variants must pass tests and verification before they are signed and published, legacy first. Prerelease tags are not published by this workflow. Required repository secrets: `PUBLISH_TOKEN`, `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, `PRIVATE_KEY_PASSWORD`. Confirm Marketplace listing, vendor and legal details before publishing.

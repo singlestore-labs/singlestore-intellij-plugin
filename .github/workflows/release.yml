@@ -6,7 +6,30 @@ on:
       - 'v*'
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [legacy, modern]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Validate release tag
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tags must use the stable format vMAJOR.MINOR.PATCH." >&2
+            exit 1
+          fi
+      - name: Build, test and verify plugin
+        run: ./gradlew test buildPlugin verifyPluginStructure verifyPluginProjectConfiguration verifyPlugin -PideVariant=${{ matrix.variant }} -Pversion="${GITHUB_REF_NAME#v}" -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
+
   release:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write   # needed to create GitHub Releases
@@ -14,10 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
 
       - name: Setup Gradle
@@ -27,18 +50,14 @@ jobs:
         # Strip the leading 'v' from the tag name (e.g. v1.2.3 → 1.2.3)
         run: echo "PLUGIN_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
-      - name: Build plugin
-        run: ./gradlew buildPlugin -Pversion="${PLUGIN_VERSION}"
-
-      - name: Sign plugin
-        run: ./gradlew signPlugin -Pversion="${PLUGIN_VERSION}"
-        env:
-          CERTIFICATE_CHAIN: ${{ secrets.CERTIFICATE_CHAIN }}
-          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
-          PRIVATE_KEY_PASSWORD: ${{ secrets.PRIVATE_KEY_PASSWORD }}
-
-      - name: Publish to JetBrains Marketplace
-        run: ./gradlew publishPlugin -Pversion="${PLUGIN_VERSION}"
+      - name: Sign and publish both variants
+        run: |
+          : "${CERTIFICATE_CHAIN:?Missing signing certificate}"
+          : "${PRIVATE_KEY:?Missing signing key}"
+          : "${PRIVATE_KEY_PASSWORD:?Missing signing password}"
+          : "${PUBLISH_TOKEN:?Missing Marketplace token}"
+          ./gradlew signPlugin publishPlugin -PideVariant=legacy -Pversion="${PLUGIN_VERSION}" -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
+          ./gradlew signPlugin publishPlugin -PideVariant=modern -Pversion="${PLUGIN_VERSION}" -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m"
         env:
           CERTIFICATE_CHAIN: ${{ secrets.CERTIFICATE_CHAIN }}
           PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}

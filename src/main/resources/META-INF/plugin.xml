@@ -1,6 +1,7 @@
 <idea-plugin>
     <depends>com.intellij.modules.platform</depends>
-    <depends optional="true" config-file="jcef-optional.xml">com.intellij.modules.jcef</depends>
+    <depends>com.intellij.modules.lang</depends>
+    <!-- JCEF dependency for modern IDEs -->
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType name="SingleStore SQL"
