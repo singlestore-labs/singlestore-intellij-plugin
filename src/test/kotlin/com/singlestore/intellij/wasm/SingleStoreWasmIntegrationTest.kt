@@ -36,6 +36,76 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
     override fun shouldRunTest(): Boolean = !GraphicsEnvironment.isHeadless()
     override fun runInDispatchThread(): Boolean = false
 
+    fun testBootstrapAfterInitialBlankPage() {
+        checkBootstrapAfterBlankPage(failInstantiation = false)
+        checkBootstrapAfterBlankPage(failInstantiation = true)
+    }
+
+    private fun checkBootstrapAfterBlankPage(failInstantiation: Boolean) {
+        val blankLoaded = CountDownLatch(1)
+        val received = CountDownLatch(1)
+        val result = AtomicReference<String>()
+        val browserRef = AtomicReference<JBCefBrowser>()
+        val queryRef = AtomicReference<JBCefJSQuery>()
+        try {
+            EdtTestUtil.runInEdtAndWait<RuntimeException> {
+                val browser = JBCefBrowser.createBuilder().setOffScreenRendering(true).build()
+                browserRef.set(browser)
+                val query = JBCefJSQuery.create(browser as JBCefBrowserBase)
+                queryRef.set(query)
+                query.addHandler {
+                    result.set(it)
+                    received.countDown()
+                    null
+                }
+                browser.jbCefClient.addLoadHandler(object : CefLoadHandlerAdapter() {
+                    override fun onLoadEnd(cefBrowser: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
+                        if (frame.isMain && frame.url == "about:blank") blankLoaded.countDown()
+                    }
+                }, browser.cefBrowser)
+                browser.createImmediately()
+                browser.loadURL("about:blank")
+            }
+            assertTrue("Initial blank page did not load", blankLoaded.await(30, TimeUnit.SECONDS))
+            assertNull("Blank page must not start the host", result.get())
+
+            val runtime = """
+                window.runCount = 0;
+                window.instantiateCount = 0;
+                class Go {
+                  constructor() { this.importObject = {}; }
+                  async run() { window.runCount++; }
+                }
+                WebAssembly.instantiate = async bytes => {
+                  window.instantiateCount++;
+                  if (bytes.length !== 3 || bytes[0] !== 1 || !window.bridgeLoaded) throw new Error("invalid host page");
+                  if ($failInstantiation) throw new Error("test bootstrap failure");
+                  return { instance: {} };
+                };
+            """.trimIndent()
+            val callback = queryRef.get().inject(
+                "JSON.stringify({event: JSON.parse(message), runs: window.runCount, instantiations: window.instantiateCount})",
+            )
+            EdtTestUtil.runInEdtAndWait<RuntimeException> {
+                browserRef.get().loadHTML(
+                    wasmHostHtml(wasmHostPageContents(runtime, "window.bridgeLoaded = true;", "AQID"), callback, ""),
+                )
+            }
+            assertTrue("Timed out waiting for bootstrap", received.await(30, TimeUnit.SECONDS))
+            val response = JsonParser.parseString(result.get()).asJsonObject
+            assertEquals(1, response.get("instantiations").asInt)
+            assertEquals(if (failInstantiation) 0 else 1, response.get("runs").asInt)
+            val event = response.getAsJsonObject("event")
+            if (failInstantiation) assertTrue(event.get("fatal").asString.contains("test bootstrap failure"))
+            else assertTrue(event.get("boot").asBoolean)
+        } finally {
+            EdtTestUtil.runInEdtAndWait<RuntimeException> {
+                queryRef.get()?.let(Disposer::dispose)
+                browserRef.get()?.let(Disposer::dispose)
+            }
+        }
+    }
+
     fun testBridgeRefreshTimerConfiguration() {
         val bridge = javaClass.getResourceAsStream("/wasm/bridge.js")!!.reader().use { it.readText() }
         val result = AtomicReference<String>()

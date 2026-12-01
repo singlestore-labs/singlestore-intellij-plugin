@@ -209,8 +209,7 @@ internal class WasmEngine(
                 val runtime = resource("wasm_exec.js").toString(Charsets.UTF_8)
                 val bridge = resource("bridge.js").toString(Charsets.UTF_8)
                 val binary = Base64.getEncoder().encodeToString(resource("server.wasm"))
-                val html = "<!doctype html><meta charset='utf-8'><script>$runtime</script>" +
-                    "<script>$bridge</script><script>const wasmData='$binary';</script>"
+                val html = wasmHostPageContents(runtime, bridge, binary)
                 ApplicationManager.getApplication().invokeLater {
                     if (!disposed.get()) createBrowser(html)
                 }
@@ -244,35 +243,19 @@ internal class WasmEngine(
                 null
             }
             current.jbCefClient.addLoadHandler(object : CefLoadHandlerAdapter() {
-                override fun onLoadEnd(cefBrowser: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
-                    if (!frame.isMain) return
-                    val script = """
-                        window.singleStoreHostEvent = message => { ${eventQuery.inject("message")} };
-                        window.singleStoreHostSql = message => { ${databaseQuery.inject("message")} };
-                        (async () => {
-                          try {
-                            const bytes = Uint8Array.from(atob(wasmData), c => c.charCodeAt(0));
-                            const go = new Go();
-                            const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
-                            void go.run(instance).catch(error => singleStoreHostEvent(JSON.stringify({fatal: String(error)})));
-                            singleStoreHostEvent(JSON.stringify({boot: true}));
-                          } catch (error) {
-                            singleStoreHostEvent(JSON.stringify({fatal: String(error)}));
-                          }
-                        })();
-                    """.trimIndent()
-                    cefBrowser.executeJavaScript(script, cefBrowser.url, 0)
-                }
-
                 override fun onLoadError(
                     cefBrowser: CefBrowser, frame: CefFrame, errorCode: CefLoadHandler.ErrorCode,
                     errorText: String, failedUrl: String,
                 ) {
-                    if (frame.isMain && !disposed.get()) fail(IllegalStateException("WASM host failed to load: $errorText"))
+                    if (frame.isMain && !disposed.get() &&
+                        !(errorCode == CefLoadHandler.ErrorCode.ERR_ABORTED && failedUrl == "about:blank")
+                    ) {
+                        fail(IllegalStateException("WASM host failed to load: $errorText"))
+                    }
                 }
             }, current.cefBrowser)
             current.createImmediately()
-            current.loadHTML(html)
+            current.loadHTML(wasmHostHtml(html, eventQuery.inject("message"), databaseQuery.inject("message")))
         } catch (error: Exception) {
             fail(error)
         } catch (error: LinkageError) {
@@ -487,4 +470,27 @@ internal class WasmEngine(
     companion object {
         private val LOG = Logger.getInstance(WasmEngine::class.java)
     }
+}
+
+internal fun wasmHostPageContents(runtime: String, bridge: String, binary: String): String =
+    "<!doctype html><meta charset='utf-8'><script>$runtime</script>" +
+        "<script>$bridge</script><script>const wasmData='$binary';</script>"
+
+internal fun wasmHostHtml(contents: String, eventCallback: String, sqlCallback: String): String {
+    val bootstrap = """
+        window.singleStoreHostEvent = message => { $eventCallback };
+        window.singleStoreHostSql = message => { $sqlCallback };
+        (async () => {
+          try {
+            const bytes = Uint8Array.from(atob(wasmData), c => c.charCodeAt(0));
+            const go = new Go();
+            const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
+            void go.run(instance).catch(error => singleStoreHostEvent(JSON.stringify({fatal: String(error)})));
+            singleStoreHostEvent(JSON.stringify({boot: true}));
+          } catch (error) {
+            singleStoreHostEvent(JSON.stringify({fatal: String(error)}));
+          }
+        })();
+    """.trimIndent()
+    return "$contents<script>$bootstrap</script>"
 }
