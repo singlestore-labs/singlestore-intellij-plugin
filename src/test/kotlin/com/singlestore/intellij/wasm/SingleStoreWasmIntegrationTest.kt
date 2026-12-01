@@ -2,6 +2,7 @@ package com.singlestore.intellij.wasm
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.intellij.codeInsight.CodeInsightSettings
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.EditorFactory
@@ -201,6 +202,68 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
         }
     }
 
+    fun testCaseInsensitiveKeywordCompletion() {
+        val settings = SingleStoreLspSettings.getInstance().state
+        val oldActive = settings.activeConnectionId
+        val wasm = ApplicationManager.getApplication().getService(SingleStoreWasmService::class.java)
+        settings.activeConnectionId = ""
+        wasm.restart()
+        try {
+            for (prefix in listOf("CRE", "cre", "cRe")) {
+                val response = wasm.request(JsonObject().apply {
+                    addProperty("method", "complete")
+                    add("document", JsonObject().apply {
+                        addProperty("uri", "file:///case-$prefix.s2db.sql")
+                        addProperty("text", prefix)
+                    })
+                    add("position", JsonObject().apply {
+                        addProperty("line", 0)
+                        addProperty("character", prefix.length)
+                    })
+                })
+                val labels = response.getAsJsonArray("completions").map { it.asJsonObject.get("label").asString }
+                assertTrue("Server omitted CREATE for $prefix: $labels", "CREATE" in labels)
+            }
+            val context = "SELECT 1 FROM cre"
+            val contextResponse = wasm.request(JsonObject().apply {
+                addProperty("method", "complete")
+                add("document", JsonObject().apply {
+                    addProperty("uri", "file:///case-context.s2db.sql")
+                    addProperty("text", context)
+                })
+                add("position", JsonObject().apply {
+                    addProperty("line", 0)
+                    addProperty("character", context.length)
+                })
+            })
+            assertFalse(contextResponse.getAsJsonArray("completions").any { it.asJsonObject.get("label").asString == "CREATE" })
+            EdtTestUtil.runInEdtAndWait<RuntimeException> {
+                val completionSettings = CodeInsightSettings.getInstance()
+                val oldCaseSensitivity = completionSettings.COMPLETION_CASE_SENSITIVE
+                completionSettings.COMPLETION_CASE_SENSITIVE = CodeInsightSettings.ALL
+                try {
+                    for (prefix in listOf("CRE", "cre", "cRe")) {
+                        myFixture.configureByText("case.s2db.sql", "$prefix<caret>")
+                        val items = myFixture.completeBasic()
+                        assertTrue(
+                            "Expected CREATE for $prefix; items=${items?.map { it.lookupString }}, text=${myFixture.editor.document.text}",
+                            items?.any { it.allLookupStrings.contains("CREATE") } == true ||
+                                myFixture.editor.document.text == "CREATE",
+                        )
+                    }
+                    myFixture.configureByText("case.s2db.sql", "$context<caret>")
+                    val contextItems = myFixture.completeBasic()
+                    assertFalse(contextItems?.any { "CREATE" in it.allLookupStrings } == true)
+                } finally {
+                    completionSettings.COMPLETION_CASE_SENSITIVE = oldCaseSensitivity
+                }
+            }
+        } finally {
+            wasm.restart()
+            settings.activeConnectionId = oldActive
+        }
+    }
+
     fun testCommunityWasmAndCompletion() {
         val settings = SingleStoreLspSettings.getInstance().state
         val oldActive = settings.activeConnectionId
@@ -220,6 +283,7 @@ class SingleStoreWasmIntegrationTest : BasePlatformTestCase() {
                     addProperty("character", text.length)
                 })
             }
+
             val response = wasm.request(request)
             assertTrue("Expected WASM grammar completions", response.getAsJsonArray("completions").size() > 0)
             val semanticResponse = wasm.request(JsonObject().apply {

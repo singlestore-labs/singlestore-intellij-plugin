@@ -92,12 +92,15 @@ class SingleStoreCompletionContributor : CompletionContributor() {
                 }
                 if (doc.modificationStamp != stamp) return
                 val items = response.get("completions")?.takeIf { it.isJsonArray }?.asJsonArray ?: return
+                val caseInsensitiveResult = result.caseInsensitive()
                 for (value in items) {
                     val item = value.asJsonObject
                     val label = item.get("label").asString
                     val edit = completionEdit(item, text, caret)
                     val insert = edit?.text ?: item.get("insertText")?.takeUnless { it.isJsonNull }?.asString?.ifEmpty { label } ?: label
-                    var lookup = LookupElementBuilder.create(insert).withPresentableText(label).withLookupString(label)
+                    var lookup = LookupElementBuilder.create(insert)
+                        .withPresentableText(label)
+                        .withLookupString(label)
                     item.get("filterText")?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotEmpty() }?.let {
                         lookup = lookup.withLookupString(it)
                     }
@@ -113,7 +116,7 @@ class SingleStoreCompletionContributor : CompletionContributor() {
                             insertion.editor.caretModel.moveToOffset(newCaret)
                         }
                     }
-                    result.addElement(lookup)
+                    caseInsensitiveResult.addElement(lookup)
                 }
             }
         })

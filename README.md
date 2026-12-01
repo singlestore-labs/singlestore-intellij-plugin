@@ -19,6 +19,8 @@ Enter the host, port, username, optional password and database to enable schema-
 
 With no active connection, grammar-based completion and highlighting remain available. Database version detection may delay initial startup while an active database is unreachable. Schema is refreshed on startup and periodically; a failed refresh is reported in the IDE. Activating a connection selects it for schema access; it does not guarantee that the server is reachable.
 
+Suggestions returned by the SingleStore language server are matched case-insensitively, regardless of the IDE's completion case-sensitivity setting.
+
 Expand the active connection in the tool window to browse the schema returned by the language server's metadata refresh, including databases, tables, columns and other available objects. Use **Refresh schema** in the toolbar to refresh it immediately. A failed refresh retains the last successfully displayed schema; switching or deactivating the connection clears it.
 
 In **Settings → Tools → SingleStore Language Server**, choose a schema refresh interval of 1, 5 (default), 10 or 30 minutes, or **Never (0)** to disable periodic refreshes. The initial fetch and manual refresh remain available. Changes take effect without restarting the connection. Choose a **File name pattern** (default `*.s2db.sql`, or `*.sql`) or enter a custom filename pattern using `*` and `?` wildcards. Matching is case-insensitive, applies to the filename rather than the path, and uses SingleStore SQL instead of other language support for those files. Switching, editing or deactivating the active connection restarts the local WASM host without restarting the IDE.
