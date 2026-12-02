@@ -101,7 +101,7 @@ tasks {
 intellijPlatform {
     pluginConfiguration {
         id = "com.singlestore.client.plugin"
-        name = "SingleStore SQL"
+        name = "SingleStore"
         version = project.version.toString()
         description = providers.fileContents(layout.projectDirectory.file("DESCRIPTION.html")).asText
         ideaVersion {
